@@ -1,0 +1,24 @@
+{
+  "name": "story-reels-kit",
+  "version": "0.1.0",
+  "description": "Make short narrated 3D story videos for Reels and Shorts, entirely in code.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node kit/cli.mjs setup",
+    "new": "node kit/cli.mjs new",
+    "preview": "node kit/cli.mjs preview",
+    "stills": "node kit/cli.mjs stills",
+    "build": "node kit/cli.mjs build",
+    "check": "node kit/cli.mjs check"
+  },
+  "dependencies": {
+    "@fontsource/fredoka": "^5.3.1",
+    "playwright-core": "^1.66.1",
+    "three": "^0.188.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

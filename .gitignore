@@ -1,0 +1,18 @@
+# Dependencies and downloaded models
+node_modules
+.venv
+.cache
+__pycache__/
+
+# Made by the build
+out
+stories/*/audio/
+
+# Private working files
+docs/plans/
+docs/research/
+brand/
+
+# System and secrets
+.DS_Store
+.env*
