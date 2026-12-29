@@ -1,0 +1,43 @@
+{
+  "id": "template",
+  "title": "The Little Gardener",
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "seed": 12,
+  "voice": {
+    "name": "af_bella",
+    "lang": "a",
+    "speed": 0.92,
+    "duration": 13.0,
+    "leadIn": 0.35,
+    "tail": 1.2,
+    "shotPreroll": 0.3,
+    "samples": ["af_heart", "af_bella", "bf_emma"]
+  },
+  "captions": {
+    "font": "kit/fonts/fredoka-latin-700-normal.woff2",
+    "size": 92,
+    "lineHeight": 1.14,
+    "x": 0.47,
+    "y": 0.72,
+    "maxWidth": 0.76,
+    "color": "#ffffff",
+    "highlight": "#ffe14a",
+    "outline": "#1d3a2a",
+    "outlineWidth": 18,
+    "shotY": { "1": 0.2, "2": 0.2, "3": 0.2, "4": 0.2 },
+    "chunks": [
+      ["Every morning,", "the little gardener", "brings one cup of water."],
+      ["There is nothing here", "but dirt."],
+      ["It pours anyway."],
+      ["Today,", "something green", "says hello."]
+    ]
+  },
+  "shots": [
+    { "id": 1, "pause": 1.0, "text": "Every morning, the little gardener brings one cup of water." },
+    { "id": 2, "pause": 1.0, "text": "There is nothing here but dirt." },
+    { "id": 3, "pause": 1.3, "text": "It pours anyway." },
+    { "id": 4, "pause": 0.0, "text": "Today, something green says hello." }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "story": "template",
+  "duration": 13,
+  "shots": [
+    {
+      "shot": 1,
+      "start": 0,
+      "end": 4.5333
+    },
+    {
+      "shot": 2,
+      "start": 4.5333,
+      "end": 7.1333
+    },
+    {
+      "shot": 3,
+      "start": 7.1333,
+      "end": 9.6
+    },
+    {
+      "shot": 4,
+      "start": 9.6,
+      "end": 13
+    }
+  ],
+  "events": [
+    {
+      "t": 0.156,
+      "type": "footstep"
+    },
+    {
+      "t": 0.469,
+      "type": "footstep"
+    },
+    {
+      "t": 0.781,
+      "type": "footstep"
+    },
+    {
+      "t": 1.094,
+      "type": "footstep"
+    },
+    {
+      "t": 1.406,
+      "type": "footstep"
+    },
+    {
+      "t": 1.719,
+      "type": "footstep"
+    },
+    {
+      "t": 2.031,
+      "type": "footstep"
+    },
+    {
+      "t": 2.344,
+      "type": "footstep"
+    },
+    {
+      "t": 2.656,
+      "type": "footstep"
+    },
+    {
+      "t": 2.969,
+      "type": "footstep"
+    },
+    {
+      "t": 3.281,
+      "type": "footstep"
+    },
+    {
+      "t": 3.594,
+      "type": "footstep"
+    },
+    {
+      "t": 3.906,
+      "type": "footstep"
+    },
+    {
+      "t": 7.883,
+      "type": "drip"
+    },
+    {
+      "t": 8.133,
+      "type": "drip"
+    },
+    {
+      "t": 8.383,
+      "type": "drip"
+    },
+    {
+      "t": 8.633,
+      "type": "drip"
+    },
+    {
+      "t": 10.2,
+      "type": "sprout"
+    },
+    {
+      "t": 10.9,
+      "type": "hello"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "key": { "tonic": "G", "mode": "major" },
+  "tempo": 96,
+  "seed": 12,
+  "targetLufs": -20.0,
+  "reverb": { "rt60": 1.6, "predelay": 0.02, "wet": 0.25 },
+  "instruments": {
+    "musicbox": { "gain": 0.45 },
+    "piano": { "gain": 0.60 },
+    "pad": { "gain": 0.18 },
+    "bass": { "gain": 0.22 }
+  },
+  "mix": { "targetLufs": -14.0, "ceilingDbtp": -1.5, "musicBelowVoiceDb": 11.0, "duckDb": 7.0, "minVoiceOverMusicDb": 9.0 },
+  "_format": "notes: [beats after shot start, note, length in beats, velocity 0-1, instrument]. chords: [beats after shot start, [notes], length in beats, velocity, instrument, attack s, release s]. Every note must belong to the key.",
+  "shots": [
+    {
+      "shot": 1, "mood": "light, walking", "gainDb": -1.0,
+      "notes": [
+        [0.0, "G4", 0.5, 0.55, "piano"], [1.0, "B4", 0.5, 0.45, "piano"], [2.0, "D5", 0.5, 0.50, "piano"],
+        [3.0, "B4", 0.5, 0.42, "piano"], [4.0, "E5", 0.5, 0.50, "piano"], [5.0, "D5", 1.0, 0.45, "piano"],
+        [0.0, "G2", 2.0, 0.40, "bass"], [4.0, "C3", 2.0, 0.40, "bass"]
+      ],
+      "chords": [ [0.0, ["G3", "B3", "D4"], 4.0, 0.4, "pad", 0.6, 1.0], [4.0, ["C4", "E4", "G4"], 2.5, 0.4, "pad", 0.6, 1.0] ]
+    },
+    {
+      "shot": 2, "mood": "a small question", "gainDb": -3.0,
+      "notes": [ [0.2, "E5", 1.0, 0.45, "musicbox"], [2.0, "C5", 1.5, 0.40, "musicbox"] ],
+      "chords": [ [0.0, ["E3", "G3", "B3"], 4.0, 0.35, "pad", 0.6, 1.0] ]
+    },
+    {
+      "shot": 3, "mood": "patient", "gainDb": -2.0,
+      "notes": [ [0.0, "D5", 1.0, 0.40, "musicbox"], [2.0, "F#5", 1.0, 0.45, "musicbox"] ],
+      "chords": [ [0.0, ["D3", "A3", "D4", "F#4"], 3.5, 0.45, "pad", 0.6, 1.0] ]
+    },
+    {
+      "shot": 4, "mood": "it grows", "gainDb": 0.0,
+      "notes": [
+        [0.0, "G4", 0.5, 0.50, "piano"], [1.0, "B4", 0.5, 0.55, "piano"], [2.0, "D5", 1.0, 0.65, "musicbox"],
+        [2.5, "G5", 1.0, 0.65, "musicbox"], [3.0, "B5", 2.0, 0.60, "musicbox"], [2.0, "G2", 3.0, 0.50, "bass"]
+      ],
+      "chords": [ [0.0, ["C3", "E4", "G4"], 2.0, 0.5, "pad", 0.5, 0.8], [2.0, ["G3", "B3", "D4", "G4"], 3.0, 0.75, "pad", 0.3, 1.0] ]
+    }
+  ]
+}

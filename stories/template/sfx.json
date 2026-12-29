@@ -1,0 +1,14 @@
+{
+  "seed": 12,
+  "_levels": "levelDb is the loudest 50 ms of one effect relative to the narrator's average level while speaking. duckDb is extra lowering while he speaks.",
+  "wind": { "levelDb": -30.0, "duckDb": 3.0, "lowHz": 200, "highHz": 1100, "gustCycles": [1, 3], "gustDb": 2.0 },
+  "room": { "rt60": 0.4, "predelay": 0.01, "wet": 0.1 },
+  "events": {
+    "footstep": { "sound": "step", "levelDb": -16.0, "duckDb": 3.0 },
+    "drip":     { "sound": "blip", "levelDb": -13.0, "duckDb": 3.0, "notes": ["D5", "E5", "D5", "G5"] },
+    "sprout":   { "sound": "shimmer", "levelDb": -14.0, "duckDb": 5.0, "notes": ["G5", "B5", "D6", "G6"], "length": 1.4 },
+    "hello":    { "sound": "chirp", "levelDb": -12.0, "duckDb": 3.0, "notes": ["D6", "G6"] }
+  },
+  "voice": { "allpassHz": [200, 450], "thresholdDb": -24.0, "ratio": 2.2, "attack": 0.003, "release": 0.12 },
+  "master": { "targetLufs": -15.8, "ceilingDbtp": -1.5, "maxReductionDb": 3.9 }
+}
