@@ -1,0 +1,188 @@
+{
+  "story": "the-400th-night",
+  "duration": 29.8,
+  "shots": [
+    {
+      "shot": 1,
+      "start": 0,
+      "end": 2.9667
+    },
+    {
+      "shot": 2,
+      "start": 2.9667,
+      "end": 6.6667
+    },
+    {
+      "shot": 3,
+      "start": 6.6667,
+      "end": 10.9333
+    },
+    {
+      "shot": 4,
+      "start": 10.9333,
+      "end": 14.6
+    },
+    {
+      "shot": 5,
+      "start": 14.6,
+      "end": 18.7667
+    },
+    {
+      "shot": 6,
+      "start": 18.7667,
+      "end": 20.8333
+    },
+    {
+      "shot": 7,
+      "start": 20.8333,
+      "end": 24.2667
+    },
+    {
+      "shot": 8,
+      "start": 24.2667,
+      "end": 27.8667
+    },
+    {
+      "shot": 9,
+      "start": 27.8667,
+      "end": 29.8
+    }
+  ],
+  "events": [
+    {
+      "t": 0.14,
+      "type": "knock",
+      "by": "him"
+    },
+    {
+      "t": 0.46,
+      "type": "knock",
+      "by": "him"
+    },
+    {
+      "t": 0.78,
+      "type": "knock",
+      "by": "him"
+    },
+    {
+      "t": 1.72,
+      "type": "knock",
+      "by": "him"
+    },
+    {
+      "t": 2.04,
+      "type": "knock",
+      "by": "him"
+    },
+    {
+      "t": 2.36,
+      "type": "knock",
+      "by": "him"
+    },
+    {
+      "t": 11.983,
+      "type": "plug-in"
+    },
+    {
+      "t": 12.133,
+      "type": "energy-pulse"
+    },
+    {
+      "t": 12.583,
+      "type": "energy-pulse"
+    },
+    {
+      "t": 13.033,
+      "type": "energy-pulse"
+    },
+    {
+      "t": 13.483,
+      "type": "energy-pulse"
+    },
+    {
+      "t": 13.933,
+      "type": "energy-pulse"
+    },
+    {
+      "t": 14.383,
+      "type": "energy-pulse"
+    },
+    {
+      "t": 14.95,
+      "type": "power-flicker",
+      "length": 0.09
+    },
+    {
+      "t": 15.15,
+      "type": "power-flicker",
+      "length": 0.05
+    },
+    {
+      "t": 16.05,
+      "type": "power-flicker",
+      "length": 0.16
+    },
+    {
+      "t": 16.35,
+      "type": "power-flicker",
+      "length": 0.07
+    },
+    {
+      "t": 17.35,
+      "type": "knock-weak",
+      "by": "him"
+    },
+    {
+      "t": 17.9,
+      "type": "knock-weak",
+      "by": "him"
+    },
+    {
+      "t": 18.45,
+      "type": "knock-weak",
+      "by": "him"
+    },
+    {
+      "t": 19.167,
+      "type": "window-light"
+    },
+    {
+      "t": 19.517,
+      "type": "her-power-on"
+    },
+    {
+      "t": 21.183,
+      "type": "door-open",
+      "length": 1.1
+    },
+    {
+      "t": 24.267,
+      "type": "sled",
+      "length": 1.75
+    },
+    {
+      "t": 26.517,
+      "type": "box-grab"
+    },
+    {
+      "t": 26.567,
+      "type": "box-lift",
+      "length": 0.6500000000000004
+    },
+    {
+      "t": 28.217,
+      "type": "knock",
+      "by": "her"
+    },
+    {
+      "t": 28.537,
+      "type": "knock",
+      "by": "her"
+    },
+    {
+      "t": 28.857,
+      "type": "knock",
+      "by": "her"
+    }
+  ]
+}

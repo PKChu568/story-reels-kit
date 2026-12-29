@@ -1,0 +1,31 @@
+{
+  "seed": 400,
+  "_levels": "levelDb is the loudest 50 ms of one effect relative to the narrator's average level while speaking. duckDb is extra lowering while he speaks.",
+  "wind": { "levelDb": -26.0, "duckDb": 3.0, "lowHz": 140, "highHz": 750, "gustCycles": [2, 3, 7], "gustDb": 3.5 },
+  "room": { "rt60": 0.5, "predelay": 0.012, "wet": 0.12 },
+  "events": {
+    "knock":         { "sound": "knock", "levelDb": -5.0, "duckDb": 0.0, "pitch": 1.0, "brightness": 1.0 },
+    "knock:her":     { "sound": "knock", "levelDb": -7.0, "duckDb": 0.0, "pitch": 1.14, "brightness": 0.85 },
+    "knock-weak":    { "sound": "knock", "levelDb": -11.0, "duckDb": 0.0, "pitch": 0.84, "brightness": 0.25 },
+    "plug-in":       { "sound": "click", "levelDb": -10.0, "duckDb": 2.0 },
+    "energy-pulse":  { "sound": "blip", "levelDb": -15.0, "duckDb": 3.0, "notes": ["A5", "F#5", "E5", "D5", "B4", "A4"], "fadeStepDb": -0.8 },
+    "power-flicker": { "sound": "flutter", "levelDb": -16.0, "duckDb": 3.0 },
+    "window-light":  { "sound": "shimmer", "levelDb": -13.0, "duckDb": 6.0, "notes": ["D6", "F#6", "A6", "D7"], "length": 1.5 },
+    "her-power-on":  { "sound": "chirp", "levelDb": -13.0, "duckDb": 3.0, "notes": ["A5", "D6"] },
+    "door-open":     { "sound": "creak", "levelDb": -13.0, "duckDb": 4.0 },
+    "power-down":    { "sound": "powerdown", "levelDb": -12.0, "duckDb": 3.0, "from": "D5", "to": "D3", "length": 0.85 },
+    "sled":          { "sound": "sled", "levelDb": -19.0, "duckDb": 3.0 },
+    "snow-step":     { "sound": "step", "levelDb": -15.0, "duckDb": 3.0 },
+    "box-grab":      { "sound": "handle", "levelDb": -12.0, "duckDb": 2.0 },
+    "box-lift":      { "sound": "lift", "levelDb": -17.0, "duckDb": 3.0 }
+  },
+  "extraCues": [
+    { "type": "power-down", "shot": 7, "offset": 0.03 }
+  ],
+  "_repeats": "snow steps: foot contacts in scene.js pulling(), first at 0.125 s then every 0.25 s while the sled moves",
+  "repeats": [
+    { "during": "sled", "type": "snow-step", "first": 0.125, "every": 0.25 }
+  ],
+  "voice": { "allpassHz": [200, 450], "thresholdDb": -24.0, "ratio": 2.2, "attack": 0.003, "release": 0.12 },
+  "master": { "targetLufs": -15.8, "ceilingDbtp": -1.5, "maxReductionDb": 3.9 }
+}

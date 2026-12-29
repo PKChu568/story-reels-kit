@@ -1,0 +1,137 @@
+{
+  "key": { "tonic": "D", "mode": "major" },
+  "tempo": 72,
+  "seed": 400,
+  "targetLufs": -20.0,
+  "reverb": { "rt60": 2.4, "predelay": 0.028, "wet": 0.34 },
+  "instruments": {
+    "musicbox": { "gain": 0.55 },
+    "piano": { "gain": 0.60 },
+    "pad": { "gain": 0.20 },
+    "bass": { "gain": 0.22 }
+  },
+  "mix": { "targetLufs": -14.0, "ceilingDbtp": -1.5, "musicBelowVoiceDb": 11.0, "duckDb": 7.0, "minVoiceOverMusicDb": 9.0 },
+  "_format": "notes: [beats after shot start, note, length in beats, velocity 0-1, instrument]. chords: [beats after shot start, [notes], length in beats, velocity, instrument, attack s, release s]. gainDb: bus level for the shot, applied after reverb.",
+  "shots": [
+    {
+      "shot": 1, "mood": "sparse, cold, lonely", "gainDb": -2.0, "gainRamp": 0.5,
+      "notes": [
+        [0.0, "F#5", 1.0, 0.62, "musicbox"],
+        [1.0, "A5", 1.0, 0.50, "musicbox"],
+        [2.0, "B5", 1.0, 0.54, "musicbox"],
+        [3.15, "E5", 2.0, 0.55, "musicbox"]
+      ],
+      "chords": [ [0.0, ["B3", "F#4"], 3.6, 0.22, "pad", 1.2, 1.6] ]
+    },
+    {
+      "shot": 2, "mood": "still alone", "gainDb": -2.0, "gainRamp": 0.5,
+      "notes": [
+        [0.1, "B4", 2.0, 0.40, "musicbox"],
+        [1.3, "F#5", 1.0, 0.42, "musicbox"],
+        [2.45, "D5", 1.5, 0.40, "musicbox"],
+        [4.05, "C#5", 1.5, 0.36, "musicbox"]
+      ],
+      "chords": [ [0.0, ["B3", "F#4"], 4.5, 0.24, "pad", 1.2, 1.6] ]
+    },
+    {
+      "shot": 3, "mood": "pad enters, a little warmth", "gainDb": -0.5, "gainRamp": 0.8,
+      "notes": [
+        [0.05, "D5", 2.0, 0.45, "musicbox"],
+        [0.05, "G3", 2.5, 0.30, "piano"],
+        [2.05, "A5", 1.0, 0.38, "musicbox"],
+        [2.6, "F#3", 2.5, 0.28, "piano"],
+        [4.65, "F#5", 1.0, 0.45, "musicbox"]
+      ],
+      "chords": [
+        [0.0, ["G3", "B3", "D4", "F#4"], 2.6, 0.55, "pad", 1.4, 1.2],
+        [2.6, ["F#3", "A3", "D4", "F#4"], 2.55, 0.55, "pad", 0.8, 1.2]
+      ]
+    },
+    {
+      "shot": 4, "mood": "giving: warm, gentle motion", "gainDb": 0.0, "gainRamp": 0.8,
+      "notes": [
+        [0.0, "F#5", 1.0, 0.45, "musicbox"],
+        [0.0, "E3", 2.0, 0.30, "piano"],
+        [1.62, "A5", 1.0, 0.42, "musicbox"],
+        [2.2, "A3", 2.0, 0.28, "piano"],
+        [3.7, "E5", 1.0, 0.46, "musicbox"],
+        [4.1, "C#5", 1.0, 0.38, "musicbox"]
+      ],
+      "chords": [
+        [0.0, ["E3", "B3", "D4", "G4"], 2.2, 0.55, "pad", 0.9, 1.1],
+        [2.2, ["A3", "C#4", "E4"], 2.25, 0.52, "pad", 0.8, 1.1]
+      ]
+    },
+    {
+      "shot": 5, "mood": "faltering, almost stops", "gainDb": -3.5, "gainRamp": 1.0,
+      "notes": [
+        [0.05, "F#5", 1.0, 0.42, "musicbox"],
+        [1.55, "A5", 1.0, 0.30, "musicbox"],
+        [4.22, "B5", 1.5, 0.20, "musicbox"]
+      ],
+      "chords": [
+        [0.0, ["B3", "D4", "F#4"], 2.0, 0.30, "pad", 0.9, 1.4],
+        [2.0, ["A3", "E4"], 1.7, 0.18, "pad", 0.9, 1.2]
+      ]
+    },
+    {
+      "shot": 6, "mood": "window lights up: bloom", "gainDb": -0.5, "gainRamp": 0.06,
+      "notes": [
+        [0.0, "D2", 3.0, 0.60, "bass"],
+        [0.0, "D3", 3.0, 0.55, "piano"],
+        [0.04, "A3", 3.0, 0.50, "piano"],
+        [0.08, "F#4", 3.0, 0.50, "piano"],
+        [0.0, "D5", 2.0, 0.70, "musicbox"],
+        [0.09, "F#5", 2.0, 0.64, "musicbox"],
+        [0.18, "A5", 2.0, 0.62, "musicbox"],
+        [0.28, "D6", 2.0, 0.58, "musicbox"],
+        [1.8, "F#6", 1.0, 0.34, "musicbox"]
+      ],
+      "chords": [ [0.0, ["D3", "A3", "D4", "F#4", "A4"], 2.4, 0.95, "pad", 0.18, 0.7] ]
+    },
+    {
+      "shot": 7, "mood": "near silence, two fragile notes", "gainDb": -7.0, "gainRamp": 0.5,
+      "notes": [
+        [0.15, "B5", 2.0, 0.34, "musicbox"],
+        [3.6, "E5", 2.0, 0.38, "musicbox"]
+      ],
+      "chords": []
+    },
+    {
+      "shot": 8, "mood": "motif returns, fuller and hopeful", "gainDb": 0.5, "gainRamp": 0.35,
+      "notes": [
+        [0.0, "F#5", 1.0, 0.62, "musicbox"],
+        [0.0, "F#4", 1.0, 0.36, "piano"],
+        [0.0, "G2", 2.0, 0.45, "bass"],
+        [0.02, "G3", 1.0, 0.38, "piano"],
+        [1.1, "A5", 1.0, 0.54, "musicbox"],
+        [1.1, "A4", 1.0, 0.32, "piano"],
+        [1.1, "D4", 1.0, 0.28, "piano"],
+        [2.2, "B5", 1.0, 0.58, "musicbox"],
+        [2.2, "B4", 1.0, 0.34, "piano"],
+        [2.2, "A2", 2.0, 0.45, "bass"],
+        [2.22, "A3", 1.0, 0.36, "piano"],
+        [3.5, "E5", 1.0, 0.56, "musicbox"],
+        [3.5, "C#4", 1.0, 0.30, "piano"],
+        [3.9, "D6", 1.0, 0.36, "musicbox"]
+      ],
+      "chords": [
+        [0.0, ["G3", "B3", "D4", "F#4", "A4"], 2.2, 0.68, "pad", 0.45, 0.9],
+        [2.2, ["A3", "C#4", "E4", "A4"], 2.15, 0.68, "pad", 0.5, 0.9]
+      ]
+    },
+    {
+      "shot": 9, "mood": "the opening motif, lower and warm; leads back to shot 1", "gainDb": -0.5, "gainRamp": 0.35,
+      "notes": [
+        [0.0, "F#4", 1.0, 0.50, "piano"],
+        [0.0, "D3", 2.3, 0.34, "piano"],
+        [0.6, "A4", 1.0, 0.44, "piano"],
+        [1.2, "B4", 1.0, 0.44, "piano"],
+        [1.8, "E4", 1.2, 0.40, "piano"],
+        [0.0, "F#5", 1.0, 0.24, "musicbox"],
+        [1.2, "B5", 1.0, 0.20, "musicbox"]
+      ],
+      "chords": [ [0.0, ["D3", "A3", "D4", "F#4"], 2.3, 0.55, "pad", 0.6, 1.4] ]
+    }
+  ]
+}
