@@ -16,3 +16,10 @@ brand/
 # System and secrets
 .DS_Store
 .env*
+
+# Local agent session logs and personal settings (never commit)
+deleme*
+.claude/settings.local.json
+
+# Character designs (private, never commit)
+/characters/
