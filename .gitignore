@@ -23,3 +23,8 @@ deleme*
 
 # Character designs (private, never commit)
 /characters/
+
+# New stories stay on this computer (only the template and the first example are shared)
+/stories/*
+!/stories/template/
+!/stories/the-400th-night/
