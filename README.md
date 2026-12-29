@@ -61,7 +61,8 @@ You need the internet for these two steps only.
 
 `out/my-story/my-story.mp4`
 
-Preview pictures are in `out/my-story/stills/`; open `contact.png` to see all shots at once.
+Preview pictures are in `out/my-story/stills/`; open `contact.png` to see all shots at once. A long story
+gets several pages instead: `contact-1.png`, `contact-2.png` and so on.
 Finished videos and generated audio are not stored in this repository. To make the first video
 yourself, run `npm run build -- the-400th-night`.
 
@@ -75,12 +76,35 @@ yourself, run `npm run build -- the-400th-night`.
 4. `npm run preview -- my-story` and look at `contact.png`. Repeat until you like it.
 5. `npm run build -- my-story`, then watch the video with sound on a phone.
 
+## Long and landscape videos
+
+For a landscape video (for normal YouTube), set `"width": 1920, "height": 1080` in `story.json`. Then set
+captions to suit the wide screen, for example `"size": 56, "x": 0.5, "y": 0.77, "outlineWidth": 11`, keep
+each phrase in `chunks` short, and frame your shots in `scene.js` for the new shape.
+
+For a long video, set `voice.duration` in seconds (540 is nine minutes) and, if the build says the
+pauses are too long, `voice.maxPause`.
+
+The picture is rendered in 30-second parts, kept in `out/my-story/clips/video-parts/`. If a build is
+stopped, run the same command again and it carries on from the finished parts. Changing the script,
+scene, cast or captions renders everything again; changing only music or sounds reuses the picture.
+To force a fresh render, delete that folder.
+
+Two browsers render at once. Three are faster but use more of the computer:
+
+    npm run build -- my-story --workers 3
+
+A nine-minute 1080p video with a simple scene takes about 11 minutes of rendering on an M4 Pro, plus
+about 5 minutes for voice, music and sound. Detailed scenes take longer. The sound steps need about
+11 GB of memory at that length, so close other large apps first.
+
 ## Changing things
 
 **Voice** (`story.json`, `voice`): `name` picks the voice, for example `af_heart`, `af_bella` or
 `bf_emma`; `lang` is `a` for American and `b` for British and must match the first letter of the name.
 `speed` below 1 is slower. `duration` is the video length in seconds. Ask Claude Code for voice samples
-to compare voices. If the script does not fit the length, the build says so.
+to compare voices. If the script does not fit the length, the build says so. `maxPause` (optional) is the
+longest silence allowed between lines, in seconds; the default is 1.8.
 
 **Captions** (`story.json`, `captions`): `size`, `color`, `highlight` (the word being spoken),
 `outline`, `y` (height on screen: 0 is the top, 1 the bottom), `shotY` (a different height for some
@@ -90,9 +114,21 @@ shots). `chunks` says which words appear together; each shot's chunks must join 
 shot a `mood`, loudness (`gainDb`), notes and chords. The easiest way is to describe the feeling you
 want to Claude Code.
 
+One piece of music can also run over several shots. Use `"shots": [first, last]` instead of `"shot"`.
+`"repeat": 16` plays its notes and chords again every 16 beats until the last shot ends:
+
+    { "shots": [1, 8], "repeat": 16, "gainDb": -2, "notes": [...], "chords": [...] }
+
 **Sound effects** (`sfx.json`): `levelDb` is loudness (closer to 0 is louder). `wind` is the background
 air. The moments when effects happen come from `scene.js`, so they stay in time with the picture.
 Available sounds: knock, click, blip, flutter, shimmer, chirp, creak, powerdown, sled, step, handle, lift.
+There are also sounds for buses, streets and homes, such as doors, bells, footsteps, paper and telephones;
+they are all in `kit/sfx.py`.
+
+**Endings and background sound**: the sound normally loops, which suits short reels. For a film with an
+ending, set `"loop": false` in both `music.json` and `sfx.json`, and `endFade` for the length of the final
+fade in seconds. `beds` in `sfx.json` adds steady rain, a bus engine and room sound for each place. The
+notes at the top of `kit/sfx.py` list every option.
 
 ## Posting
 

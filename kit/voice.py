@@ -21,25 +21,29 @@ from kokoro import KPipeline
 
 SR = 24000
 REPO = "hexgrad/Kokoro-82M"
+OPENERS = {'"', "'", "\u201c", "\u2018", "(", "["}
+MAX_PAUSE = 1.8  # longest natural pause between lines, unless voice.maxPause says otherwise
 
 
 def speak(pipe, text, voice, speed, seed):
     """Return (audio, words) for one line, silence trimmed from both ends."""
     torch.manual_seed(seed)  # per line, so results do not depend on what ran before
     chunks, words, offset = [], [], 0.0
+    opening, spaced = "", True  # quote marks waiting for their word; was there a space before?
     for r in pipe(text, voice=voice, speed=speed, split_pattern=r"\n+"):
         audio = r.audio.detach().cpu().numpy().astype(np.float32)
         for tk in r.tokens:
-            if tk.start_ts is None or tk.end_ts is None:
-                if words and not any(c.isalnum() for c in tk.text):
-                    words[-1]["word"] += tk.text
-                    continue
-                raise RuntimeError(f"Kokoro gave no timing for token {tk.text!r} in {text!r}")
             if not any(c.isalnum() for c in tk.text):
-                if words:
+                if tk.text in OPENERS and spaced:
+                    opening += tk.text
+                elif words:
                     words[-1]["word"] += tk.text
-                continue
-            words.append({"word": tk.text, "start": offset + tk.start_ts, "end": offset + tk.end_ts})
+            elif tk.start_ts is None or tk.end_ts is None:
+                raise RuntimeError(f"Kokoro gave no timing for token {tk.text!r} in {text!r}")
+            else:
+                words.append({"word": opening + tk.text, "start": offset + tk.start_ts, "end": offset + tk.end_ts})
+                opening = ""
+            spaced = bool(tk.whitespace)
         chunks.append(audio)
         offset += len(audio) / SR
     audio = np.concatenate(chunks)
@@ -69,12 +73,18 @@ def narrate(pipe, story, voice):
     spare = cfg["duration"] - cfg["leadIn"] - cfg["tail"] - speech
     unit = spare / sum(weights)
     pauses = [w * unit for w in weights] + [cfg["tail"]]
-    if min(pauses[:-1]) < 0.25 or max(pauses[:-1]) > 1.8:
+    longest = cfg.get("maxPause", MAX_PAUSE)
+    if min(pauses[:-1]) < 0.25 or max(pauses[:-1]) > longest:
         raise SystemExit(
             f"The script does not fit the video length: the narration alone lasts {speech:.1f}s and the video is "
             f"{cfg['duration']}s, which would make pauses of {min(pauses[:-1]):.2f}-{max(pauses[:-1]):.2f}s "
-            "(0.25-1.8s sounds natural). In story.json, shorten or lengthen the script, or change "
-            "voice.duration or voice.speed.")
+            f"(0.25-{longest:g}s is allowed). In story.json, shorten or lengthen the script, or change "
+            "voice.duration, voice.speed or voice.maxPause.")
+
+    for shot, (_, words) in zip(story["shots"], lines):
+        if len(words) != len(shot["text"].split()):
+            print(f"WARNING: shot {shot['id']}: the voice counts {len(words)} words but the text has "
+                  f"{len(shot['text'].split())}, so its captions may be out of step. Write numbers and symbols as words.")
 
     total = int(round(cfg["duration"] * SR))
     out = np.zeros(total, dtype=np.float32)

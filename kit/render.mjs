@@ -1,15 +1,18 @@
 // Frame renderer: drives headless Chrome, calls window.seek(t), captures the canvas.
 //
 //   node kit/render.mjs <story> stills --at 1.5,9,20 [--names a,b,c]
-//   node kit/render.mjs <story> clip --from 0 --to 2 [--name clip] [--audio]
+//   node kit/render.mjs <story> clip --from 0 --to 2 [--name clip] [--audio] [--workers 2] [--part-seconds 30]
+//       (rendered in parts kept in out/<story>/clips/<name>-parts; a repeat run reuses the parts still valid)
 //   node kit/render.mjs <story> check [--at ...] (determinism test; default: one time in every shot)
-//   node kit/render.mjs <story> sheet [--at ...] [--cols 3] [--name contact]  (labelled contact sheet)
+//   node kit/render.mjs <story> sheet [--at ...] [--cols 3] [--name contact]  (labelled contact sheet;
+//       a long story is split into contact-1.png, contact-2.png, ...)
 //   node kit/render.mjs <story> events           (write stories/<story>/events.json for the sound step)
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile, mkdir, readdir, rename, rm, copyFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -22,6 +25,10 @@ if (!storyId || !['stills', 'clip', 'check', 'sheet', 'events'].includes(command
   console.error('usage: node kit/render.mjs <story> stills|clip|check|sheet|events [options]');
   process.exit(1);
 }
+// long clips are rendered in parts of this length, by this many browsers at once
+const PART_SECONDS = 30;
+const WORKERS = 2;
+
 const opt = (name, fallback) => {
   const i = rest.indexOf(`--${name}`);
   return i < 0 ? fallback : rest[i + 1];
@@ -32,11 +39,18 @@ const { width, height, fps } = story;
 const outDir = path.join(ROOT, 'out', storyId);
 const timing = JSON.parse(await readFile(path.join(ROOT, 'stories', storyId, 'timing.json')));
 
+// every file the stage loads, with a hash of what it was given: this is what the picture depends on
+const served = new Map();
+let changedWhileLoading = false;
+
 const server = http.createServer(async (req, res) => {
   const file = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!file.startsWith(ROOT + path.sep)) return res.writeHead(403).end();
   try {
     const body = await readFile(file);
+    const hash = sha(body);
+    if (served.has(file) && served.get(file) !== hash) changedWhileLoading = true;
+    served.set(file, hash);
     res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' }).end(body);
   } catch {
     res.writeHead(404).end();
@@ -72,6 +86,63 @@ const grab = async (page, t) => {
 };
 const sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 
+/** Renders one stretch of frames. The file gets its final name only when it is complete. */
+async function renderPart({ page: stagePage, errors: stageErrors }, { first, count, file }, from, stop) {
+  const temp = `${file.slice(0, -4)}.tmp.mp4`;
+  const ffmpeg = spawn('ffmpeg', [
+    '-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-',
+    '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+    '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+    '-movflags', '+faststart', temp,
+  ], { stdio: ['pipe', 'inherit', 'inherit'] });
+  const done = once(ffmpeg, 'close');
+  ffmpeg.stdin.on('error', () => {}); // ffmpeg's exit code says what went wrong
+  try {
+    for (let f = first; f < first + count; f++) {
+      if (stop()) throw new Error('stopped');
+      const png = await grab(stagePage, from + f / fps);
+      if (!ffmpeg.stdin.write(png)) await once(ffmpeg.stdin, 'drain');
+    }
+    if (stageErrors.length) throw new Error(stageErrors.join('\n'));
+  } catch (e) {
+    ffmpeg.kill();
+    await done;
+    throw e;
+  }
+  ffmpeg.stdin.end();
+  const [code] = await done;
+  if (code !== 0) throw new Error(`ffmpeg exited ${code}`);
+  await rename(temp, file);
+}
+
+/** Puts the parts end to end without encoding the picture again, and counts the frames. */
+async function joinParts(parts, partsDir, audio, file, frames) {
+  const temp = `${file.slice(0, -4)}.tmp.mp4`;
+  if (parts.length === 1 && !audio.length) {
+    await copyFile(parts[0].file, temp);
+  } else {
+    const list = path.join(partsDir, 'list.txt');
+    await writeFile(list, parts.map((p) => `file '${path.basename(p.file)}'\n`).join(''));
+    await output('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...audio,
+      '-c:v', 'copy', ...(audio.length ? ['-c:a', 'aac', '-b:a', '192k'] : []), '-movflags', '+faststart', temp]);
+    await rm(list);
+  }
+  const found = parseInt(await output('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets',
+    '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', temp]), 10);
+  if (found !== frames) throw new Error(`the joined video has ${found} frames, not ${frames}; delete ${partsDir} and run again`);
+  await rename(temp, file);
+}
+
+async function output(program, args) {
+  const child = spawn(program, args, { stdio: ['ignore', 'pipe', 'inherit'] });
+  let text = '';
+  child.stdout.on('data', (d) => { text += d; });
+  const [code] = await once(child, 'close');
+  if (code !== 0) throw new Error(`${program} exited ${code}`);
+  return text.trim();
+}
+
 const { browser, page, errors } = await openStage();
 try {
   if (command === 'stills') {
@@ -89,29 +160,66 @@ try {
     const from = Number(opt('from', 0));
     const to = Number(opt('to', from + 2));
     const frames = Math.round((to - from) * fps);
-    const file = path.join(outDir, 'clips', `${opt('name', `clip_${from}-${to}`)}.mp4`);
-    await mkdir(path.dirname(file), { recursive: true });
+    const name = opt('name', `clip_${from}-${to}`);
+    const file = path.join(outDir, 'clips', `${name}.mp4`);
+    const partsDir = path.join(outDir, 'clips', `${name}-parts`);
+    const partFrames = Math.round(Number(opt('part-seconds', PART_SECONDS)) * fps);
+    const workers = Number(opt('workers', WORKERS));
+    if (!(Number.isInteger(workers) && workers >= 1 && workers <= 6)) throw new Error('--workers must be 1 to 6');
+    if (!(frames >= 1 && partFrames >= 1)) throw new Error('nothing to render: check --from, --to and --part-seconds');
+    await mkdir(partsDir, { recursive: true });
+
+    // A part is reused only if everything that shapes the picture or its encoding is unchanged.
+    const key = sha(JSON.stringify([fps, width, height, from, browser.version(),
+      sha(await readFile(fileURLToPath(import.meta.url))),
+      [...served].map(([f, h]) => [path.relative(ROOT, f), h]).sort()]));
+    const parts = Array.from({ length: Math.ceil(frames / partFrames) }, (_, i) => {
+      const first = i * partFrames, count = Math.min(partFrames, frames - first);
+      return { first, count, file: path.join(partsDir, `${key}-${first}-${count}.mp4`) };
+    });
+    const wanted = new Set(parts.map((p) => path.basename(p.file)));
+    for (const old of await readdir(partsDir)) if (!wanted.has(old)) await rm(path.join(partsDir, old));
+    const todo = parts.filter((p) => !existsSync(p.file));
+    if (parts.length > 1 || !todo.length) console.log(`${parts.length} parts, ${parts.length - todo.length} already rendered`);
+
+    const stages = [{ page, errors }];
+    const extras = [];
+    let failed = false, made = 0;
+    const toMake = todo.reduce((n, p) => n + p.count, 0);
+    let start;
+    try {
+      while (stages.length < Math.min(workers, todo.length)) {
+        const stage = await openStage();
+        extras.push(stage);
+        stages.push(stage);
+      }
+      if (changedWhileLoading) throw new Error('a file changed while the stage was loading; run the command again');
+      start = performance.now();
+      const results = await Promise.allSettled(stages.map(async (stage) => {
+        for (let part = todo.shift(); part && !failed; part = todo.shift()) {
+          try {
+            await renderPart(stage, part, from, () => failed);
+          } catch (e) {
+            if (!failed) { failed = true; throw e; }
+            return; // stopped because another worker failed; that one reports why
+          }
+          made += part.count;
+          const each = (performance.now() - start) / 1000 / made;
+          if (parts.length > 1) console.log(`part done: ${made}/${toMake} frames, about ${Math.ceil(each * (toMake - made) / 60)} min left`);
+        }
+      }));
+      const bad = results.find((r) => r.status === 'rejected');
+      if (bad) throw bad.reason;
+    } finally {
+      for (const extra of extras) await extra.browser.close();
+    }
+
+    const each = made ? `, ${((performance.now() - start) / 1000 / made).toFixed(3)} s/frame` : '';
     const audio = rest.includes('--audio')
       ? ['-ss', String(from), '-t', String(to - from), '-i', path.join(ROOT, 'stories', storyId, 'audio', 'narration.wav')]
       : [];
-    const ffmpeg = spawn('ffmpeg', [
-      '-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-', ...audio,
-      '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
-      '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
-      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-      ...(audio.length ? ['-c:a', 'aac', '-b:a', '192k'] : []),
-      '-movflags', '+faststart', file,
-    ], { stdio: ['pipe', 'inherit', 'inherit'] });
-    const done = once(ffmpeg, 'close');
-    const start = performance.now();
-    for (let f = 0; f < frames; f++) {
-      const png = await grab(page, from + f / fps);
-      if (!ffmpeg.stdin.write(png)) await once(ffmpeg.stdin, 'drain');
-    }
-    ffmpeg.stdin.end();
-    const [code] = await done;
-    if (code !== 0) throw new Error(`ffmpeg exited ${code}`);
-    console.log(`${frames} frames, ${((performance.now() - start) / 1000 / frames).toFixed(3)} s/frame -> ${file}`);
+    await joinParts(parts, partsDir, audio, file, frames);
+    console.log(`${frames} frames${each} -> ${file}`);
   }
 
   if (command === 'events') {
@@ -127,31 +235,43 @@ try {
       return [first, Math.round((first + last) / 2), last].map((f) => f / fps);
     });
     const cols = Number(opt('cols', 3));
-    const url = await page.evaluate(async ({ times, cols }) => {
-      const w = 360, h = 640, sheet = document.createElement('canvas');
-      sheet.width = w * cols;
-      sheet.height = h * Math.ceil(times.length / cols);
-      const g = sheet.getContext('2d');
-      for (const [i, t] of times.entries()) {
-        const img = new Image();
-        img.src = window.capture(t);
-        await img.decode();
-        const x = (i % cols) * w, y = Math.floor(i / cols) * h;
-        g.drawImage(img, x, y, w, h);
-        g.fillStyle = '#000';
-        g.fillRect(x, y, 84, 26);
-        g.fillStyle = '#fff';
-        g.font = '18px monospace';
-        g.fillText(t.toFixed(2), x + 6, y + 19);
-        g.strokeStyle = '#fff';
-        g.strokeRect(x, y, w, h);
-      }
-      return sheet.toDataURL('image/png');
-    }, { times, cols });
-    const file = path.join(outDir, 'stills', `${opt('name', 'contact')}.png`);
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
-    console.log(file);
+    // thumbnails keep the video's shape, 640 px on the long side
+    const scale = 640 / Math.max(width, height);
+    const w = Math.round(width * scale), h = Math.round(height * scale);
+    const perPage = cols * (height > width ? 10 : 8); // rows that stay readable when the page is viewed
+    const pages = Math.ceil(times.length / perPage);
+    const name = opt('name', 'contact');
+    const dir = path.join(outDir, 'stills');
+    await mkdir(dir, { recursive: true });
+    for (const old of await readdir(dir)) { // pages left over from a longer or shorter story
+      if (old.startsWith(name) && /^(-\d+)?\.png$/.test(old.slice(name.length))) await rm(path.join(dir, old));
+    }
+    for (let n = 0; n < pages; n++) {
+      const url = await page.evaluate(async ({ times, cols, w, h }) => {
+        const sheet = document.createElement('canvas');
+        sheet.width = w * cols;
+        sheet.height = h * Math.ceil(times.length / cols);
+        const g = sheet.getContext('2d');
+        for (const [i, t] of times.entries()) {
+          const img = new Image();
+          img.src = window.capture(t);
+          await img.decode();
+          const x = (i % cols) * w, y = Math.floor(i / cols) * h;
+          g.drawImage(img, x, y, w, h);
+          g.fillStyle = '#000';
+          g.fillRect(x, y, 84, 26);
+          g.fillStyle = '#fff';
+          g.font = '18px monospace';
+          g.fillText(t.toFixed(2), x + 6, y + 19);
+          g.strokeStyle = '#fff';
+          g.strokeRect(x, y, w, h);
+        }
+        return sheet.toDataURL('image/png');
+      }, { times: times.slice(n * perPage, (n + 1) * perPage), cols, w, h });
+      const file = path.join(dir, pages > 1 ? `${name}-${n + 1}.png` : `${name}.png`);
+      await writeFile(file, Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
+      console.log(file);
+    }
   }
 
   if (command === 'check') {

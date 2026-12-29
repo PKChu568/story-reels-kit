@@ -39,6 +39,31 @@ function readJson(file) {
   }
 }
 
+/** Each music cue names one "shot", or a run of "shots": [first, last] that no other cue touches. */
+function musicProblems(cues, shots) {
+  const problems = [], ranges = [];
+  for (const c of cues) {
+    const run = c.shots;
+    if (run !== undefined && (c.shot !== undefined || !Array.isArray(run) || run.length !== 2 || !(run[0] <= run[1]))) {
+      problems.push(`music.json: "shots" must be [first, last] and is used instead of "shot": ${JSON.stringify(run)}`);
+      continue;
+    }
+    for (const id of run ?? [c.shot]) {
+      if (!shots.some((x) => x.id === id)) problems.push(`music.json: shot ${id} is not in story.json`);
+    }
+    if (c.repeat !== undefined && !(run && Number.isFinite(c.repeat) && c.repeat > 0)) {
+      problems.push('music.json: "repeat" is a number of beats above 0, for cues with "shots"');
+    }
+    ranges.push({ first: run?.[0] ?? c.shot, last: run?.[1] ?? c.shot, run: !!run });
+  }
+  ranges.forEach((a, i) => ranges.slice(i + 1).forEach((b) => {
+    if ((a.run || b.run) && a.first <= b.last && b.first <= a.last) {
+      problems.push(`music.json: two cues overlap at shot ${Math.max(a.first, b.first)}`);
+    }
+  }));
+  return problems;
+}
+
 /** Checks the hand-written story files before any slow work starts. */
 function loadStory(id) {
   if (!id) fail(`Which story? Add its folder name, for example: npm run ${command} -- ${stories()[0] ?? 'template'}`);
@@ -56,6 +81,10 @@ function loadStory(id) {
   for (const key of ['speed', 'duration', 'leadIn', 'tail', 'shotPreroll']) {
     if (!Number.isFinite(story.voice?.[key])) problems.push(`story.json: "voice.${key}" must be a number`);
   }
+  const maxPause = story.voice?.maxPause;
+  if (maxPause !== undefined && !(Number.isFinite(maxPause) && maxPause >= 0.25)) {
+    problems.push('story.json: "voice.maxPause" must be a number of seconds, 0.25 or more');
+  }
   const shots = story.shots ?? [];
   if (shots.length < 2) problems.push('story.json: at least 2 shots are needed');
   shots.forEach((s, i) => {
@@ -66,9 +95,7 @@ function loadStory(id) {
       problems.push(`story.json: captions.chunks for shot ${s.id} must join back to exactly its text: "${s.text}"`);
     }
   });
-  for (const s of music.shots ?? []) {
-    if (!shots.some((x) => x.id === s.shot)) problems.push(`music.json: shot ${s.shot} is not in story.json`);
-  }
+  problems.push(...musicProblems(music.shots ?? [], shots));
   if (problems.length) fail(`Please fix:\n  - ${problems.join('\n  - ')}`);
   return { id, dir, story };
 }
@@ -159,13 +186,15 @@ const commands = {
 
   build() {
     const { id, dir, story } = loadStory(name);
+    const workers = rest.includes('--workers') ? ['--workers', rest[rest.indexOf('--workers') + 1]] : [];
+    if (workers.length && !/^[1-6]$/.test(workers[1] ?? '')) fail('--workers must be 1 to 6');
     needTools();
     const out = path.join(ROOT, 'out', id);
     voice(id);
     render('Event times for sound effects', id, 'events');
     python('Music', 'music.py', id);
     python('Sound effects and final mix', 'sfx.py', id);
-    render('Picture (a few minutes)', id, 'clip', '--from', '0', '--to', String(story.voice.duration), '--name', 'video');
+    render('Picture (a few minutes)', id, 'clip', '--from', '0', '--to', String(story.voice.duration), '--name', 'video', ...workers);
     const file = path.join(out, `${id}.mp4`), part = path.join(out, `${id}.part.mp4`);
     run('Joining picture and sound', 'ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(out, 'clips', 'video.mp4'),
       '-i', path.join(dir, 'audio', 'mix.wav'), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k',

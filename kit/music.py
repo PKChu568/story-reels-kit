@@ -9,6 +9,8 @@ Needs numpy, soundfile and ffmpeg. No samples or soundfonts are used.
 
 The music is built on a circular timeline exactly as long as the video: notes,
 reverb and filters that run past the end wrap to the start, so it loops.
+A film that must not loop sets "loop": false in music.json: nothing wraps, and
+the last "endFade" seconds (default 0.3) fade out.
 Note and section choices belong in music.json, not here.
 """
 import json
@@ -199,9 +201,11 @@ def lufs(path):
 def oversampled_peak(x, factor=4):
     """Per-sample peak over channels of the band-limited 4x signal."""
     n = len(x)
-    x = x if x.ndim == 2 else x[:, None]
-    up = np.fft.irfft(np.fft.rfft(x, axis=0), n * factor, axis=0) * factor
-    return np.abs(up).reshape(n, factor, x.shape[1]).max(axis=(1, 2))
+    peak = np.zeros(n)
+    for ch in (x if x.ndim == 2 else x[:, None]).T:  # one at a time: a long video needs much less memory
+        up = np.fft.irfft(np.fft.rfft(ch), n * factor) * factor
+        np.maximum(peak, np.abs(up).reshape(n, factor).max(axis=1), out=peak)
+    return peak
 
 
 def limit(x, ceiling_db, look=0.004, release=0.08):
@@ -232,17 +236,42 @@ def envelope_gain(level, threshold_db, ratio, attack=0.005, release=0.12):
 
 # ---------- build ----------
 
+def span(section, shots):
+    """Start and end in seconds of a cue, which names one "shot" or a run of "shots": [first, last]."""
+    first, last = section.get("shots") or [section["shot"]] * 2
+    return shots[first]["start"], shots[last]["end"]
+
+
+def cue_events(section, beats):
+    """The cue's notes and chords as (beat, names, length, velocity, instrument, extra).
+
+    A cue over a run of shots can "repeat" every so many beats, and is cut off at its end:
+    nothing starts after it and held notes are released there.
+    """
+    events = [(b, [nm], d, v, ins, None) for b, nm, d, v, ins in section.get("notes", [])]
+    events += [(c[0], c[1], c[2], c[3], c[4], c[5:]) for c in section.get("chords", [])]
+    if "shots" not in section:
+        return events
+    every = section.get("repeat")
+    offsets = [k * every for k in range(int(np.ceil(beats / every)))] if every else [0]
+    return [(at + b, names, min(d, beats - at - b), v, ins, extra)
+            for at in offsets for b, names, d, v, ins, extra in events if at + b < beats - 1e-6]
+
+
 def shot_gain(cfg, shots, n):
+    loop = cfg.get("loop", True)
     gain = np.zeros(n)
     for s in cfg["shots"]:
-        a, b = (int(round(shots[s["shot"]][k] * SR)) for k in ("start", "end"))
+        a, b = (int(round(t * SR)) for t in span(s, shots))
         gain[a:b] = s.get("gainDb", 0.0)
     # each boundary uses the ramp of the shot being entered
     out = gain.copy()
     for s in cfg["shots"]:
         ramp = s.get("gainRamp", 0.3)
-        a = int(round(shots[s["shot"]]["start"] * SR))
+        a = int(round(span(s, shots)[0] * SR))
         half = int(ramp * SR / 2)
+        if not loop and (a < half or a + half >= n):
+            continue
         idx = np.arange(a - half, a + half) % n
         w = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, len(idx)))
         out[idx] = gain[(a - half - 1) % n] * (1 - w) + gain[(a + half) % n] * w
@@ -254,31 +283,38 @@ def build_music(cfg, timing):
     shots = {s["shot"]: s for s in timing["shots"]}
     beat, seed = 60 / cfg["tempo"], cfg["seed"]
     scale = {(NAMES[cfg["key"]["tonic"]] + i) % 12 for i in SCALES[cfg["key"]["mode"]]}
-    bus, count, i, used = np.zeros((n, 2)), 0, 0, []
+    loop = cfg.get("loop", True)
+    total = n if loop else n + 10 * SR  # spare room, so tails never wrap back to the start
+    bus, count, i, used = np.zeros((total, 2)), 0, 0, []
     for section in cfg["shots"]:
-        start = shots[section["shot"]]["start"]
-        events = [(b, [nm], d, v, ins, None) for b, nm, d, v, ins in section.get("notes", [])]
-        events += [(c[0], c[1], c[2], c[3], c[4], c[5:]) for c in section.get("chords", [])]
-        for b, names, d, vel, ins, extra in events:
+        start, end = span(section, shots)
+        for b, names, d, vel, ins, extra in cue_events(section, (end - start) / beat):
             for k, name in enumerate(names):
                 i += 1
                 rng = np.random.default_rng([seed, i])
                 if midi(name) % 12 not in scale:
-                    raise SystemExit(f"shot {section['shot']}: {name} is outside the key")
+                    raise SystemExit(f"shot {section.get('shot') or section['shots']}: {name} is outside the key")
                 when, v = start + b * beat, vel
                 if ins != "pad":  # human timing and touch; the loop downbeat stays put
                     when += float(np.clip(rng.normal(0, 0.009), -0.018, 0.018)) if when > 0 else 0.0
                     v = float(np.clip(vel * rng.uniform(0.92, 1.08), 0, 1))
                 args = (freq(name), d * beat, v, rng) + tuple(extra or ())
-                add_wrapped(bus, INSTRUMENTS[ins](*args) * cfg["instruments"][ins]["gain"], when)
+                x = INSTRUMENTS[ins](*args) * cfg["instruments"][ins]["gain"]
+                if loop:
+                    add_wrapped(bus, x, when)
+                else:
+                    at = max(0, int(round(when * SR)))
+                    bus[at:at + len(x)] += x[:max(0, total - at)]
                 used.append(name)
                 count += 1
     rv = cfg["reverb"]
     mixed = bus + rv["wet"] * reverb(bus, rv["rt60"], rv["predelay"], seed)
     mixed = eq(mixed, lambda f: highpass(f, 45) * lowpass(f, 7500) * bell(f, 3200, 0.6, -3.0)
-               * bell(f, 250, 0.7, -1.0))
+               * bell(f, 250, 0.7, -1.0))[:n]
     mixed *= shot_gain(cfg, shots, n)[:, None]
     mixed -= mixed.mean(axis=0)
+    if not loop:
+        fades(mixed, 0.01, cfg.get("endFade", 0.3))
     return mixed, used
 
 
