@@ -16,6 +16,8 @@ Optional, for long films (all off by default): "loop": false (nothing wraps roun
 "beds" (rain, bus engine and a room tone per place, driven by the "rain" and "engine"
 events), "strengthDb" and "usePan" (use an event's strength and pan), "ignore"
 (event types that are deliberately silent). "wind" may then be left out.
+"layers" adds weather and room sound that follows the camera (wind, stove, room tone,
+leaves, summer evening, rain, rumble): see build_layers.
 """
 import json
 import sys
@@ -690,6 +692,577 @@ def wind(cfg, n, seed):
     return out
 
 
+# ---------- a winter railway: steam, snow, clocks, a village ----------
+
+def air(x, lo, hi, tail=0.0, wet=0.0, rng=None):
+    """Band limit a sound and, if asked, give it its own little echoing room."""
+    x = band(np.pad(x, (0, int(tail * SR))), lo, hi)
+    if wet:
+        u = times(tail)
+        ir = noise(rng, len(u), 250, 3500) * np.exp(-u / (tail / 5)) * np.clip((u - 0.012) / 0.01, 0, 1)
+        ir /= np.sqrt(np.sum(ir ** 2))
+        n = len(x) + len(ir)
+        x = x + wet * np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(ir, n), n)[:len(x)]
+    return x
+
+
+def clock_tick(p, ev, rng):
+    out = np.zeros(int(0.45 * SR))
+    add_at(out, 0.0, thud(rng, p.get("pitch", 1350) * rng.uniform(0.98, 1.02), 0.006, 0.8, 4500))
+    u = times(0.4)
+    add_at(out, 0.002, 0.45 * modes(u, rng, [(310, 1.0, 0.05), (742, 0.5, 0.035), (1180, 0.2, 0.02)])
+           * np.clip(u / 0.002, 0, 1))
+    return edges(out, 0.001, 0.08)
+
+
+def clock_hand(p, ev, rng):
+    """A heavy hand pushed one minute on: a short ratchet, then it drops into place."""
+    out = np.zeros(int(0.4 * SR))
+    for i in range(4):
+        add_at(out, 0.028 * i, 0.3 * thud(rng, rng.uniform(1500, 2100), 0.003, 1.2, 4500))
+    add_at(out, 0.13, thud(rng, 520, 0.012, 0.9, 3000))
+    u = times(0.22)
+    add_at(out, 0.13, 0.25 * modes(u, rng, [(980, 1.0, 0.05), (1530, 0.5, 0.035)]) * np.clip(u / 0.002, 0, 1))
+    return edges(out, 0.002, 0.05)
+
+
+def glass(p, ev, rng):
+    out = np.zeros(int(0.7 * SR))
+    add_at(out, 0.0, 0.6 * thud(rng, 700, 0.005, 1.5, 4000))  # the little catch
+    u = times(0.45)
+    ring = modes(u, rng, [(1620, 1.0, 0.09), (2710, 0.45, 0.06), (3980, 0.15, 0.03)]) * np.clip(u / 0.004, 0, 1)
+    if p.get("shut"):
+        add_at(out, 0.1, thud(rng, 330, 0.014, 0.8, 2500))
+        add_at(out, 0.1, 0.22 * ring)
+    else:
+        add_at(out, 0.04, 0.12 * ring)
+        v = times(0.35)
+        add_at(out, 0.08, 0.2 * noise(rng, len(v), 600, 2400) * np.sin(np.pi * v / v[-1]) ** 2 * (0.4 + bumps(v, rng, 30)))
+    return edges(out, 0.002, 0.08)
+
+
+def wall_clocks(p, ev, rng):
+    """Many clocks all showing one time: they tick together, not quite to the millisecond."""
+    seconds = ev.get("length", p.get("length", 4.0))
+    out = np.zeros(int((seconds + 0.2) * SR))
+    voices = [(rng.uniform(800, 2300), rng.uniform(0.004, 0.008), rng.uniform(0, 0.022), rng.uniform(0.3, 1.0))
+              for _ in range(11)]
+    for i in range(int(seconds)):
+        for f, d, late, level in voices:
+            add_at(out, i + late, level * thud(rng, f * (1.0 if i % 2 == 0 else 0.86), d, 0.6, 4200))
+    out = air(out, 200, 4500, 1.2, 0.5, rng)
+    t = np.arange(len(out)) / SR
+    return edges(out * np.clip(t / 0.3, 0.15, 1) * np.clip((t[-1] - t) / 1.2, 0, 1), 0.001, 0.1)
+
+
+def watch(p, ev, rng):
+    out = np.zeros(int(0.9 * SR))
+    mode = p.get("move", "open")
+    u = times(0.2)
+    case = modes(u, rng, [(2350, 1.0, 0.03), (3720, 0.4, 0.018)]) * np.clip(u / 0.0015, 0, 1)
+    if mode == "wind":
+        for i in range(11):
+            add_at(out, i * 0.055 + rng.uniform(0, 0.008), rng.uniform(0.5, 1.0) * thud(rng, 2400, 0.002, 1.2, 5000))
+    elif mode == "close":
+        add_at(out, 0.0, thud(rng, 900, 0.006, 1.2, 4500))
+        add_at(out, 0.0, 0.5 * case)
+    else:
+        add_at(out, 0.0, thud(rng, 1400, 0.003, 1.2, 4500))
+        add_at(out, 0.035, 0.6 * case)
+        for i in range(3):  # and now you can hear it going
+            add_at(out, 0.2 + 0.2 * i, 0.16 * thud(rng, 2600, 0.0025, 0.6, 5000))
+    return edges(out, 0.001, 0.05)
+
+
+def brass_whistle(p, ev, rng):
+    """A guard's pea whistle: two close pipes and the pea rolling, softened for headphones."""
+    seconds = ev.get("length", p.get("length", 1.3))
+    t = times(seconds)
+    roll = 0.5 + 0.5 * np.sin(TAU * np.cumsum(31 + 5 * bumps(t, rng, 6)) / SR)
+    rise = 1 - 0.04 * np.exp(-t / 0.05)
+    out = np.zeros_like(t)
+    for f, level in [(2090, 1.0), (2230, 0.7), (4180, 0.06)]:
+        out += level * np.sin(TAU * np.cumsum(f * rise * (1 + 0.012 * (roll - 0.5))) / SR)
+    out = out * (0.55 + 0.45 * roll) + 0.45 * noise(rng, len(t), 1700, 3200)
+    env = np.clip(t / 0.07, 0, 1) * np.clip((seconds - t) / 0.18, 0, 1)
+    return edges(air(out * env, 900, 3800, 0.9, 0.3, rng), 0.02, 0.3)
+
+
+def engine_whistle(p, ev, rng):
+    """A small steam engine's soft chime: three low pipes and a lot of breath."""
+    seconds = ev.get("length", p.get("length", 2.0))
+    t = times(seconds)
+    bend = 1 - 0.05 * np.exp(-t / 0.18) - 0.025 * np.clip((t - seconds + 0.5) / 0.5, 0, 1)
+    out = np.zeros_like(t)
+    for f, level in [(mu.freq("E4"), 1.0), (mu.freq("G4"), 0.75), (mu.freq("B4"), 0.55)]:
+        ph = TAU * np.cumsum(f * bend * (1 + 0.003 * bumps(t, rng, 7))) / SR
+        out += level * (np.sin(ph) + 0.22 * np.sin(2 * ph) + 0.07 * np.sin(3 * ph))
+    out += 1.2 * noise(rng, len(t), 280, 1800)
+    env = np.sin(np.pi / 2 * np.clip(t / 0.25, 0, 1)) ** 2 * np.clip((seconds - t) / 0.6, 0, 1) ** 1.5
+    return edges(air(out * env, 180, 2600, 1.4, 0.45, rng), 0.03, 0.4)
+
+
+def chuff(rng, strength=1.0, seconds=0.3):
+    t = times(seconds)
+    env = np.clip(t / 0.018, 0, 1) * np.exp(-t / (seconds * 0.28))
+    puff = noise(rng, len(t), 160, 1500) * env + 0.35 * noise(rng, len(t), 1500, 4000) * env ** 2
+    puff /= np.abs(puff).max()
+    puff += 0.45 * np.sin(TAU * 72 * t) * env
+    return edges(strength * puff, 0.004, 0.05)
+
+
+def chuffs(seconds, first, last, rng):
+    """Chuffs whose gap goes from `first` to `last` seconds: pulling away, running or stopping."""
+    out = np.zeros(int((seconds + 0.6) * SR))
+    at, i = 0.0, 0
+    while at < seconds:
+        gap = first + (last - first) * (at / seconds) ** 0.7
+        add_at(out, at, chuff(rng, (1.0, 0.7, 0.85, 0.65)[i % 4] * rng.uniform(0.9, 1.1), min(0.45, gap * 1.1)))
+        at, i = at + gap, i + 1
+    return out
+
+
+def train_start(p, ev, rng):
+    seconds = ev.get("length", p.get("length", 6.0))
+    out = chuffs(seconds, 1.15, 0.27, rng)
+    t = np.arange(len(out)) / SR
+    hiss = noise(rng, len(t), 1200, 5000) * np.exp(-t / 0.9) * np.clip(t / 0.08, 0, 1)
+    out += 0.22 * hiss + 0.16 * noise(rng, len(t), 45, 220) * np.clip(t / 2.0, 0, 1)
+    return edges(out * np.clip((t[-1] - t) / (0.35 * seconds), 0, 1) ** 0.8, 0.03, 0.2)
+
+
+def train_stop(p, ev, rng):
+    seconds = ev.get("length", p.get("length", 4.0))
+    come = 0.65 * seconds
+    out = np.zeros(int((seconds + 1.0) * SR))
+    add_at(out, 0.0, chuffs(come, 0.34, 0.8, rng))
+    t = np.arange(len(out)) / SR
+    roll = noise(rng, len(t), 60, 450) * np.clip(t / 0.8, 0, 1) * np.clip((come + 0.6 - t) / 0.9, 0, 1)
+    squeal = np.sin(TAU * np.cumsum(1500 - 90 * t / t[-1]) / SR) * (0.5 + bumps(t, rng, 30))
+    squeal *= np.sin(np.pi * np.clip((t - come * 0.55) / (come * 0.55), 0, 1)) ** 2
+    u = np.clip(t - come - 0.35, 0, None)
+    psh = noise(rng, len(t), 900, 4800) * np.clip(u / 0.05, 0, 1) * np.exp(-u / 0.35)
+    out += 0.3 * roll + 0.018 * squeal + 0.55 * psh
+    add_at(out, come + 0.25, 0.5 * thud(rng, 80, 0.06, 0.8, 500))
+    return edges(out, 0.2, 0.4)
+
+
+def train_run(p, ev, rng):
+    seconds = ev.get("length", p.get("length", 6.0))
+    out = chuffs(seconds, 0.27, 0.27, rng)
+    t = np.arange(len(out)) / SR
+    for at in np.arange(0.1, seconds, 1.08):
+        for off, level in [(0.0, 0.35), (0.14, 0.28)]:
+            add_at(out, at + off, level * thud(rng, 210, 0.014, 1.2, 1800))
+    out += 0.25 * noise(rng, len(t), 50, 380)
+    out = air(out, 45, p.get("toneHz", 2200), 1.0, 0.35, rng)  # far off across the snow
+    t = np.arange(len(out)) / SR
+    env = np.clip(t / 1.2, 0, 1) * np.clip((t[-1] - t) / 1.8, 0, 1)
+    return edges(out * env, 0.1, 0.3)
+
+
+def carriage(p, ev, rng):
+    """Wheels over rail joints, heard from a seat inside: da-dum, da-dum."""
+    seconds = ev.get("length", p.get("length", 8.0))
+    out = np.zeros(int((seconds + 0.5) * SR))
+    for at in np.arange(0.2, seconds - 0.3, 0.92):
+        for off, level in [(0.0, 1.0), (0.13, 0.75), (0.40, 0.6), (0.53, 0.45)]:
+            joint = thud(rng, rng.uniform(92, 118), 0.028, 0.9, 700)
+            add_at(out, at + off + rng.uniform(-0.006, 0.006), level * joint)
+    t = np.arange(len(out)) / SR
+    out += 0.18 * noise(rng, len(t), 60, 420) * (0.8 + 0.2 * bumps(t, rng, 3))
+    env = np.clip(t / 0.8, 0, 1) * np.clip((t[-1] - t) / 1.0, 0, 1)
+    return edges(band(out, 40, 1100) * env, 0.05, 0.2)
+
+
+def steam(p, ev, rng):
+    seconds = ev.get("length", p.get("length", 2.0))
+    t = times(seconds)
+    env = np.clip(t / 0.15, 0, 1) * np.clip((seconds - t) / (0.6 * seconds), 0, 1) ** 1.6
+    x = noise(rng, len(t), 1100, 5200) + 0.5 * noise(rng, len(t), 300, 1100)
+    return edges(x * env * (0.75 + 0.25 * bumps(t, rng, 12)), 0.04, 0.1)
+
+
+def carriage_door(p, ev, rng):
+    out = np.zeros(int(0.9 * SR))
+    if p.get("shut"):
+        add_at(out, 0.0, thud(rng, 88, 0.055, 0.8, 900))
+        add_at(out, 0.012, 0.45 * thud(rng, 430, 0.012, 1.3, 3000))
+        add_at(out, 0.11, 0.25 * thud(rng, 700, 0.006, 1.5, 3500))
+    else:
+        add_at(out, 0.0, 0.7 * thud(rng, 600, 0.007, 1.5, 3500))
+        add_at(out, 0.07, 0.5 * thud(rng, 170, 0.02, 1.0, 1400))
+        add_at(out, 0.15, 0.16 * squeak(rng, 0.55, 250, 1800))
+    return edges(out, 0.002, 0.1)
+
+
+def squeak(rng, seconds, low, high):
+    """A short wooden or hinge complaint, normalised to 1. The catches come at uneven moments, each
+    with its own pitch, over a little dry friction, so it never sounds like a ratchet."""
+    n = int(seconds * SR)
+    out = np.zeros(n + int(0.03 * SR))
+    u = times(0.025)
+    base = rng.uniform(0.85, 1.15)
+    at = 0.0
+    while at < seconds:
+        x = at / seconds
+        k = base * (0.8 + 0.5 * np.sin(np.pi * x) + rng.uniform(-0.18, 0.18))
+        ring = modes(u, rng, [(610 * k, 1.0, 0.005), (980 * k * rng.uniform(0.9, 1.1), 0.55, 0.004),
+                              (1630 * k * rng.uniform(0.85, 1.15), 0.25, 0.003)])
+        add_at(out, at, rng.uniform(0.15, 1.0) ** 1.5 * ring)
+        at += np.exp(rng.normal(0, 0.55)) / (38 + 45 * np.sin(np.pi * x) ** 2)
+    t = np.arange(len(out)) / SR
+    out /= np.abs(out).max() + 1e-9
+    out += 0.12 * noise(rng, len(t), 350, 2800) * (0.3 + bumps(t, rng, 30))
+    out *= np.clip(np.sin(np.pi * np.clip(t / seconds, 0, 1)), 0, 1) ** 0.7 * (0.35 + 0.65 * bumps(t, rng, 11))
+    out = band(out, low, high)
+    return edges(out / (np.abs(out).max() + 1e-9), 0.02, 0.04)
+
+
+def wood_door(p, ev, rng):
+    mode = p.get("move", "open")
+    out = np.zeros(int(1.3 * SR))
+    if mode == "bang":
+        add_at(out, 0.0, 0.7 * thud(rng, 85, 0.07, 1.0, 1600))
+        add_at(out, 0.015, 0.45 * thud(rng, 240, 0.03, 1.2, 2600))
+        u = times(0.5)  # the panel and the latch ring: what a small speaker can carry
+        add_at(out, 0.004, 0.55 * modes(u, rng, [(390, 1.0, 0.07), (640, 0.8, 0.055), (1070, 0.45, 0.035)])
+               * np.clip(u / 0.006, 0, 1))
+        for at, level in [(0.13, 0.25), (0.22, 0.12), (0.3, 0.06)]:
+            add_at(out, at, level * thud(rng, 620, 0.008, 1.5, 3500))
+    elif mode == "close":
+        add_at(out, 0.0, 0.14 * squeak(rng, 0.3, 300, 2000))
+        add_at(out, 0.3, thud(rng, 105, 0.045, 0.7, 900))
+        add_at(out, 0.37, 0.4 * thud(rng, 800, 0.006, 1.6, 3800))
+    else:
+        add_at(out, 0.0, 0.55 * thud(rng, 750, 0.006, 1.6, 3800))
+        add_at(out, 0.09, 0.3 * thud(rng, 260, 0.015, 1.0, 1800))
+        add_at(out, 0.14, 0.3 * squeak(rng, 0.7, 250, 2200))
+    return edges(out, 0.002, 0.15)
+
+
+def gate_swing(p, ev, rng):
+    out = np.zeros(int(1.2 * SR))
+    u = times(0.4)
+    iron = modes(u, rng, [(430, 1.0, 0.07), (1130, 0.45, 0.045), (1890, 0.2, 0.025)]) * np.clip(u / 0.002, 0, 1)
+    if p.get("bang"):
+        for at, level in [(0.0, 1.0), (0.17, 0.4), (0.29, 0.18)]:
+            add_at(out, at, 0.8 * level * iron)
+            add_at(out, at, 0.7 * level * thud(rng, 130, 0.03, 1.0, 2200))
+    else:
+        add_at(out, 0.0, 0.22 * iron)
+        add_at(out, 0.08, 0.5 * squeak(rng, 0.8, 500, 3200))
+    return edges(out, 0.002, 0.15)
+
+
+def step_snow(p, ev, rng):
+    """Packed snow giving way: a soft heel, then a squeaky crunch as the weight comes on."""
+    t = times(0.3)
+    env = np.clip(t / 0.02, 0, 1) * np.exp(-np.clip(t - 0.06, 0, None) / 0.05)
+    grains = crackle(t, rng, 520, 700, 4200, 0.0018)
+    grains /= np.abs(grains).max() + 1e-9
+    body = noise(rng, len(t), 300, 2200) * (0.4 + bumps(t, rng, 70))
+    out = (grains + 0.16 * body) * env
+    add_at(out, 0.0, 0.3 * thud(rng, rng.uniform(85, 110), 0.02, 0.3, 500))
+    return edges(out * rng.uniform(0.85, 1.1), 0.003, 0.05)
+
+
+def step_wood(p, ev, rng):
+    out = np.zeros(int(0.3 * SR))
+    k = rng.uniform(0.94, 1.06)
+    add_at(out, 0.0, thud(rng, 120 * k, 0.025, 0.7, 1400))
+    u = times(0.15)
+    add_at(out, 0.0, 0.3 * modes(u, rng, [(265 * k, 1.0, 0.03), (610 * k, 0.5, 0.018)]) * np.clip(u / 0.002, 0, 1))
+    add_at(out, 0.06, 0.2 * thud(rng, 420 * k, 0.008, 1.4, 2800))
+    return edges(out, 0.002, 0.04)
+
+
+def step_stone(p, ev, rng):
+    out = np.zeros(int(0.35 * SR))
+    add_at(out, 0.0, thud(rng, rng.uniform(150, 190), 0.012, 1.5, 3800))
+    add_at(out, 0.07, 0.3 * thud(rng, rng.uniform(420, 520), 0.007, 1.8, 3500))
+    return edges(air(out, 100, 4000, 0.6, 0.3, rng), 0.002, 0.1)
+
+
+def stamp(p, ev, rng):
+    out = np.zeros(int(0.8 * SR))
+    for at, level in [(0.0, 1.0), (0.27, 0.8)]:
+        add_at(out, at, level * thud(rng, 92, 0.04, 0.8, 900))
+        add_at(out, at + 0.015, 0.35 * level * step_snow(p, ev, rng))
+    return edges(out, 0.003, 0.08)
+
+
+def ladder(p, ev, rng):
+    out = np.zeros(int(0.7 * SR))
+    u = times(0.2)
+    k = rng.uniform(0.93, 1.07)
+    ring = modes(u, rng, [(330 * k, 1.0, 0.04), (790 * k, 0.45, 0.022), (1340 * k, 0.15, 0.012)])
+    ring = ring * np.clip(u / 0.002, 0, 1)
+    if p.get("set"):  # both feet down, then the top meets the post
+        add_at(out, 0.0, thud(rng, 110, 0.03, 0.9, 1500))
+        add_at(out, 0.05, 0.6 * thud(rng, 130, 0.025, 0.9, 1500))
+        add_at(out, 0.28, 0.45 * ring)
+        add_at(out, 0.28, 0.6 * thud(rng, 240, 0.015, 1.0, 2000))
+    else:
+        add_at(out, 0.0, thud(rng, 175 * k, 0.015, 0.8, 1800))
+        add_at(out, 0.0, 0.4 * ring)
+        add_at(out, 0.05, 0.08 * squeak(rng, 0.22, 400, 2000))
+    return edges(out, 0.002, 0.06)
+
+
+def pour(p, ev, rng):
+    """Tea into a tin cup: a thin stream and bubbles whose note climbs as it fills."""
+    seconds = ev.get("length", p.get("length", 2.2))
+    t = times(seconds + 0.15)
+    x = np.clip(t / seconds, 0, 1)
+    env = np.clip(t / 0.12, 0, 1) * np.clip((seconds - t) / 0.3, 0, 1)
+    out = 0.3 * noise(rng, len(t), 900, 4200) * (0.6 + 0.4 * bumps(t, rng, 45))
+    u = times(0.05)
+    for at in np.sort(rng.uniform(0, seconds - 0.1, int(34 * seconds))):
+        f = (520 + 900 * (at / seconds)) * rng.uniform(0.85, 1.18)
+        drop = np.sin(TAU * np.cumsum(f * (1 + 0.6 * u / u[-1])) / SR) * np.sin(np.pi * u / u[-1]) ** 2
+        add_at(out, at, rng.uniform(0.15, 0.55) * drop)
+    out += 0.12 * np.sin(TAU * np.cumsum(420 + 640 * x) / SR) * bumps(t, rng, 25)
+    return edges(out * env, 0.03, 0.08)
+
+
+def scribble(p, ev, rng):
+    t = times(ev.get("length", p.get("length", 1.4)))
+    stroke = np.abs(np.sin(TAU * 4.1 * t + 3 * bumps(t, rng, 3))) ** 0.8
+    words = np.convolve((bumps(t, rng, 4) > 0.22).astype(float), np.ones(960) / 960, "same")
+    env = np.convolve(stroke * words, np.ones(360) / 360, "same") * np.clip(np.minimum(t, t[-1] - t) / 0.08, 0, 1)
+    return edges(noise(rng, len(t), 1500, 5200) * env * (0.5 + bumps(t, rng, 260)), 0.02, 0.06)
+
+
+def folder(p, ev, rng):
+    out = np.zeros(int(0.8 * SR))
+    add_at(out, 0.0, 0.8 * paper(p, {"length": 0.4}, rng))
+    add_at(out, 0.42, 0.25 * thud(rng, 150, 0.02, 1.4, 1800))
+    return edges(out, 0.005, 0.08)
+
+
+def chair(p, ev, rng):
+    out = np.zeros(int(0.9 * SR))
+    add_at(out, 0.0, 0.5 * squeak(rng, p.get("length", 0.55), 180, p.get("toneHz", 1500)))
+    add_at(out, 0.02, 0.4 * thud(rng, p.get("pitch", 130), 0.03, 0.6, 700))
+    return edges(out, 0.004, 0.1)
+
+
+def stove_door(p, ev, rng):
+    out = np.zeros(int(1.0 * SR))
+    u = times(0.45)
+    iron = modes(u, rng, [(235, 1.0, 0.09), (590, 0.5, 0.06), (1370, 0.2, 0.03)]) * np.clip(u / 0.002, 0, 1)
+    add_at(out, 0.0, 0.35 * iron)
+    add_at(out, 0.0, thud(rng, 120, 0.025, 1.0, 1500))
+    add_at(out, 0.1, 0.18 * squeak(rng, 0.45, 400, 2400))
+    return edges(out, 0.002, 0.1)
+
+
+def ember_pop(p, ev, rng):
+    out = np.zeros(int(0.3 * SR))
+    add_at(out, 0.0, thud(rng, rng.uniform(600, 900), 0.004, 2.0, 4200))
+    add_at(out, rng.uniform(0.05, 0.11), 0.4 * thud(rng, rng.uniform(900, 1400), 0.003, 2.0, 4500))
+    return edges(out, 0.001, 0.02)
+
+
+def crowd(p, ev, rng):
+    """Many friendly voices at once, no words."""
+    seconds = ev.get("length", p.get("length", 6.0))
+    out = np.zeros(int((seconds + 0.5) * SR))
+    for _ in range(p.get("people", 7)):
+        at, f0 = rng.uniform(0, 0.8), rng.uniform(105, 260)
+        loud = rng.uniform(0.4, 1.0)
+        while at < seconds - 0.3:
+            for _ in range(int(rng.integers(3, 8))):
+                d = rng.uniform(0.09, 0.22)
+                centres = (rng.uniform(320, 720), rng.uniform(900, 1900), 2500)
+                v = voiced_syllable(rng, d, f0 * rng.uniform(0.85, 1.25), centres, 0.15)
+                add_at(out, at, loud * v / (np.abs(v).max() + 1e-9))
+                at += d * rng.uniform(0.75, 1.0)
+            at += rng.uniform(0.15, 0.8)
+    out = air(out, 160, 1900, 0.7, 0.45, rng)
+    t = np.arange(len(out)) / SR
+    env = np.clip(t / 0.9, 0, 1) * np.clip((seconds + 0.2 - t) / 1.6, 0, 1)
+    return edges(out * env, 0.08, 0.2)
+
+
+def breath(p, ev, rng):
+    seconds = ev.get("length", p.get("length", 2.0))
+    out = np.zeros(int((seconds + 0.4) * SR))
+    at, i = 0.0, 0
+    while at < seconds:
+        d = 0.28 if i % 2 == 0 else 0.22
+        t = times(d)
+        centres = (560, 1500, 2600) if i % 2 == 0 else (750, 1150, 2500)
+        v = formant(rng.standard_normal(len(t)), centres, (260, 380, 600)) * np.sin(np.pi * t / t[-1]) ** 1.6
+        add_at(out, at, (1.0 if i % 2 == 0 else 0.7) * v / (np.abs(v).max() + 1e-9))
+        at, i = at + d + 0.07, i + 1
+    return edges(band(out, 250, 3200), 0.02, 0.1)
+
+
+def lantern(p, ev, rng):
+    out = np.zeros(int(0.8 * SR))
+    u = times(0.25)
+    for at in (0.0, 0.09, 0.27, 0.36, 0.52):
+        k = rng.uniform(0.92, 1.08)
+        ting = modes(u, rng, [(1480 * k, 1.0, 0.035), (2390 * k, 0.5, 0.025), (3610 * k, 0.15, 0.012)])
+        add_at(out, at + rng.uniform(0, 0.02), rng.uniform(0.3, 1.0) * ting * np.clip(u / 0.002, 0, 1))
+    return edges(out, 0.002, 0.1)
+
+
+def slip(p, ev, rng):
+    out = np.zeros(int(0.8 * SR))
+    t = times(0.35)
+    skid = noise(rng, len(t), 900, 4200) * np.clip(np.sin(np.pi * t / t[-1]), 0, 1) ** 0.8 * (0.5 + bumps(t, rng, 90))
+    add_at(out, 0.0, skid / np.abs(skid).max() * 0.6)
+    add_at(out, 0.34, thud(rng, 90, 0.05, 0.9, 900))
+    return edges(out, 0.01, 0.1)
+
+
+def snow_fall(p, ev, rng):
+    """A soft heavy landing in snow."""
+    t = times(0.6)
+    env = np.clip(t / 0.015, 0, 1) * np.exp(-t / 0.09)
+    out = 0.6 * noise(rng, len(t), 150, 1800) * env * (0.5 + bumps(t, rng, 60))
+    add_at(out, 0.0, thud(rng, 72, 0.06, 0.4, 500))
+    return edges(out, 0.003, 0.15)
+
+
+SOUNDS.update({f.__name__: f for f in (
+    clock_tick, clock_hand, glass, wall_clocks, watch, brass_whistle, engine_whistle, train_start, train_stop,
+    train_run, carriage, steam, carriage_door, wood_door, gate_swing, step_snow, step_wood, step_stone, stamp,
+    ladder, pour, scribble, folder, chair, stove_door, ember_pop, crowd, breath, lantern, slip, snow_fall)})
+
+
+# ---------- layers: weather and room sound that follows the camera ----------
+
+def layer_wind(rng, n, p):
+    """Wind with slow gusts: a low body, and a brighter edge that only comes with a gust."""
+    t = np.arange(n) / SR
+
+    def wander(period):
+        k = int(t[-1] / period) + 3
+        at = np.arange(k) * period
+        return np.interp(t, at, rng.uniform(0, 1, k))
+
+    gust = mu.smooth_circular(wander(p.get("gustSeconds", 4.5)), 2.5)
+    low = shaped(rng, n, 90, p.get("lowTopHz", 550), 0.7)
+    mid = shaped(rng, n, 300, p.get("topHz", 1300), 0.6)
+    out = low * (0.55 + 0.7 * gust) + mid * p.get("edge", 0.8) * gust ** 2
+    whistle_at = p.get("whistleHz")
+    if whistle_at:
+        out += p.get("whistle", 0.12) * shaped(rng, n, whistle_at * 0.96, whistle_at * 1.04, 0.0, 6) * gust ** 4
+    return out
+
+
+def layer_air(rng, n, p):
+    """Room tone: soft low noise, with an optional hum."""
+    x = shaped(rng, n, p.get("lowHz", 80), p.get("highHz", 700), 0.8)
+    for f in p.get("ringHz", []):  # a big bare room rings faintly
+        x += 0.35 * shaped(rng, n, f * 0.985, f * 1.015, 0.0, 6)
+    return x
+
+
+def scatter(rng, n, out, per_second, make):
+    for at in np.sort(rng.uniform(0, n / SR - 1.0, int(per_second * n / SR))):
+        add_at(out, at, make())
+
+
+def layer_stove(rng, n, p):
+    """A small iron stove: a low breathing roar, fine crackle and now and then a knot popping."""
+    t = np.arange(n) / SR
+    k = int(t[-1] * 3) + 3
+    breathe = np.interp(t * 3, np.arange(k), rng.uniform(0, 1, k))
+    out = shaped(rng, n, 70, 420, 0.8) * (0.75 + 0.5 * breathe)
+    u = times(0.012)
+
+    def spark(level, decay, lo):
+        x = rng.standard_normal(len(u)) * np.exp(-u / decay) * np.clip(u / 0.0006, 0, 1)
+        return level * rng.uniform(0.2, 1.0) ** 2 * np.diff(x, prepend=0.0) * lo
+
+    fine, pops = np.zeros(n), np.zeros(n)
+    scatter(rng, n, fine, p.get("crackle", 7.0), lambda: spark(3.0, 0.0012, 1.0))
+    scatter(rng, n, pops, p.get("pops", 0.35), lambda: spark(9.0, 0.0030, 1.0))
+    crack = fine + pops
+    f = np.fft.rfftfreq(n, 1 / SR)
+    crack = np.fft.irfft(np.fft.rfft(crack) * mu.highpass(np.maximum(f, 1e-3), 500, 2) * mu.lowpass(f, 4500, 2), n)
+    return out + crack
+
+
+def layer_leaves(rng, n, p):
+    """A light autumn wind that stirs dry leaves now and then."""
+    out = 0.8 * layer_wind(rng, n, {"gustSeconds": 3.5, "lowTopHz": 500, "topHz": 1500, "edge": 0.5})
+    rustle = np.zeros(n)
+
+    def one():
+        t = times(rng.uniform(0.5, 1.4))
+        x = crackle(t, rng, 130, 900, 5000, 0.004) * np.sin(np.pi * t / t[-1]) ** 2
+        return rng.uniform(0.4, 1.0) * x / (np.abs(x).max() + 1e-9)
+
+    scatter(rng, n, rustle, p.get("rustles", 0.55), one)
+    return out + 5.0 * rustle
+
+
+def layer_evening(rng, n, p):
+    """A summer evening: a few soft crickets and, rarely, a bird settling."""
+    t = np.arange(n) / SR
+    out = 0.5 * shaped(rng, n, 150, 900, 0.8)
+    for f, rate, level in [(3900, 1.7, 0.5), (4250, 2.1, 0.3), (3600, 1.35, 0.25)]:
+        trill = np.clip(np.sin(TAU * 27 * t + rng.uniform(0, TAU)), 0, 1) ** 2
+        song = np.clip(2.0 * np.sin(TAU * rate * t + rng.uniform(0, TAU)) - 0.6, 0, 1)
+        out += level * np.sin(TAU * f * t + rng.uniform(0, TAU)) * trill * song
+    birds = np.zeros(n)
+
+    def call():
+        x = np.zeros(int(0.7 * SR))
+        u = times(0.11)
+        for i in range(int(rng.integers(2, 5))):
+            f = rng.uniform(2000, 2900) * (1 + 0.18 * np.sin(np.pi * u / u[-1]))
+            add_at(x, 0.15 * i, np.sin(TAU * np.cumsum(f) / SR) * np.sin(np.pi * u / u[-1]) ** 2)
+        return x
+
+    scatter(rng, n, birds, p.get("birds", 0.18), call)
+    return out + 0.9 * birds
+
+
+def layer_rain(rng, n, p):
+    return 0.8 * shaped(rng, n, 450, 5500, 0.45) + 0.45 * drops(rng, n, 120, [(1300, 2200), (2300, 3600)], 0.004)
+
+
+def layer_rumble(rng, n, p):
+    t = np.arange(n) / SR
+    k = int(t[-1] * 2) + 3
+    sway = np.interp(t * 2, np.arange(k), rng.uniform(0, 1, k))
+    return shaped(rng, n, 40, 320, 0.8) * (0.8 + 0.4 * sway) + 0.12 * shaped(rng, n, 500, 2200, 0.8)
+
+
+LAYERS = {"wind": layer_wind, "air": layer_air, "stove": layer_stove, "leaves": layer_leaves,
+          "evening": layer_evening, "rain": layer_rain, "rumble": layer_rumble}
+
+
+def build_layers(cfg, events, n, voice_level_db, gate):
+    """Stereo weather and room sound. Each layer has a kind and a level; each place says how much of
+    each layer is heard there ("places": [[shot, seconds into it, place]])."""
+    c, seed = cfg["layers"], cfg["seed"]
+    shots = {s["shot"]: s for s in events["shots"]}
+    cuts = [s["start"] for s in events["shots"]]
+    places = sorted((shots[s]["start"] + off, name) for s, off, name in c["places"])
+    out = np.zeros((n, 2))
+    for i, (name, p) in enumerate(c["sounds"].items()):
+        # gains are linear multipliers; 0 where the place does not list the layer
+        there = curve(n, [(t, float(c["rooms"][place].get(name, 0.0))) for t, place in places],
+                      cuts, c.get("fade", 0.4), c.get("glide", 2.0))
+        if not there.any():
+            continue
+        level = mu.amp(voice_level_db + p["levelDb"])
+        duck = mu.amp(-p.get("duckDb", c.get("duckDb", 3.0)) * gate)
+        for ch in range(2):
+            x = LAYERS[p["kind"]](np.random.default_rng([seed, 7400, i, ch]), n, p)
+            x *= level / np.sqrt(np.mean(x ** 2))
+            out[:, ch] += x * there * duck
+    return out
+
+
 # ---------- placement ----------
 
 def cue_list(cfg, events):
@@ -760,6 +1333,8 @@ def build_sfx(cfg, events, n, voice_level_db, gate):
         dry = dry + w
     if "beds" in cfg:
         dry += build_beds(cfg, events, n, voice_level_db, gate)
+    if "layers" in cfg:
+        dry += build_layers(cfg, events, n, voice_level_db, gate)
     if not loop:
         mu.fades(dry, 0.02, cfg.get("endFade", 0.3))
     return dry, cues, placed
@@ -913,7 +1488,7 @@ def main(story):
     mu.picture(paths["mix"], outdir / "spectrogram-mix.png")
     report(n, narration, voice, bed, fx, placed, events,
            round(mu.rms_db(va, speech) - mu.rms_db(ma, speech), 1), final,
-           (measured, peak, reduction), paths, lines=True if "beds" in cfg else None)
+           (measured, peak, reduction), paths, lines=True if "beds" in cfg or "layers" in cfg else None)
 
 
 if __name__ == "__main__":

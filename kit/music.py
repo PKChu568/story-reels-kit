@@ -126,7 +126,16 @@ def bass(f, dur, vel, rng):
     return pan(fades(s * vel, 0.04, 0.1), 0.0)
 
 
-INSTRUMENTS = {"musicbox": musicbox, "piano": piano, "pad": pad, "bass": bass}
+def tick(f, dur, vel, rng):
+    """A small wooden clock tick with a pitch: for a pulse, not a melody."""
+    t = np.arange(int(0.16 * SR)) / SR
+    out = np.sin(TAU * f * t) * np.exp(-t / 0.018) + 0.5 * np.sin(TAU * f * 0.51 * t) * np.exp(-t / 0.03)
+    knock = np.convolve(rng.standard_normal(len(t)), np.ones(12) / 12, "same")
+    out += 0.8 * knock * np.exp(-t / 0.004)
+    return pan(fades(out * vel, 0.002, 0.03), 0.12)
+
+
+INSTRUMENTS = {"musicbox": musicbox, "piano": piano, "pad": pad, "bass": bass, "tick": tick}
 
 
 # ---------- circular processing ----------
