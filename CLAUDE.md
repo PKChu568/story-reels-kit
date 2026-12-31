@@ -4,6 +4,8 @@
 
 ## Making a story
 
+No "said X" tags: show who speaks in the picture and captions.
+
 1. Agree the idea and script (about 70 words for 30s; one line per shot; a hook in the first 2 seconds;
    an ending that pays off or loops). Each story must be truly different: new premise, setting,
    characters, staging and music. A recolour of an earlier story is not a new story (platforms
@@ -13,15 +15,15 @@
    Check every shot: subject in frame, nothing clipping or floating, caption not over a face, readable
    at phone size. Use `npm run stills` for details and moments of motion.
 4. `npm run build -- <name>` and `npm run check -- <name>`.
-5. Listen for mispronounced words and ask the user to watch on a phone with sound.
+5. Listen for mispronounced words (the word check can pass a similar-sounding name) and ask the user to watch on a phone with sound.
 6. Write `out/<name>/POSTING.md` (caption, hashtags, label advice). The user does the posting.
 
 ## Rules learned the hard way
 
 - `seek(t)` depends only on `t`. No `Math.random`, clocks, or state carried between frames. Use `rng(seed)`
   from `kit/web/util.js`, and reset at the start of `update` anything only some shots change.
-- Never use macOS built-in voices (`say`): their licence does not allow commercial use. Kokoro only,
-  with no fallback voice.
+- Voice: new stories use `voice.engine` `voxcpm2` with designed voices only, never a real person's.
+  Never macOS `say` (no commercial licence) and no fallback voice. Old stories reuse their recording.
 - Shot timings come from the recorded voice (`timing.json`). Write beats as seconds from a shot's start,
   and drive sound effects from the `events` that `scene.js` returns, never from hand-typed video times.
 - Caption safe area: app buttons cover the top ~12%, the bottom ~20% and the right edge. Keep caption

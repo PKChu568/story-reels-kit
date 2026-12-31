@@ -18,7 +18,14 @@ so there is no outside sound licence to attribute.
 
 ## Voice
 
-Narration generated with Kokoro-82M (Apache 2.0): https://huggingface.co/hexgrad/Kokoro-82M
+- VoxCPM2 (Apache 2.0): https://huggingface.co/openbmb/VoxCPM2, weights https://huggingface.co/mlx-community/VoxCPM2-bf16
+- Word times: Qwen3-ForcedAligner-0.6B (Apache 2.0): https://huggingface.co/mlx-community/Qwen3-ForcedAligner-0.6B-8bit
+- Word check: Whisper small.en (Apache 2.0): https://huggingface.co/mlx-community/whisper-small.en-asr-fp16
+- Run with mlx-audio (MIT) and MLX (MIT).
+
+The voices are designed from written descriptions. None copies a real person.
+
+The 400th Night and other videos made earlier use Kokoro-82M (Apache 2.0): https://huggingface.co/hexgrad/Kokoro-82M
 
 ## Caption font
 

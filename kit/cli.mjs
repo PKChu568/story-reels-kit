@@ -3,6 +3,7 @@
 //   npm run new     -- <story>
 //   npm run preview -- <story>
 //   npm run stills  -- <story> --at 1.5,9
+//   npm run voice   -- <story> <voice-name> "<description>" | --pick <n>
 //   npm run build   -- <story>
 //   npm run check   -- <story>
 // Uses only Node's own modules, so `setup` works before anything is installed.
@@ -13,10 +14,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PYTHON = path.join(ROOT, '.venv', 'bin', 'python');
-// the VoxCPM2 voice has its own packages, so that they never change the ones finished videos were made with
+// the voice has its own packages, apart from those for music and sound
 const VOICE_PYTHON = path.join(ROOT, '.venv-voice', 'bin', 'python');
-const VOICE_SETUP = 'uv venv --python 3.12 .venv-voice\n  uv pip install --python .venv-voice/bin/python '
-  + '-r kit/requirements-voice.txt -c kit/requirements-voice.lock.txt';
 const [command, name, ...rest] = process.argv.slice(2);
 
 class Problem extends Error {}
@@ -68,39 +67,121 @@ function musicProblems(cues, shots) {
   return problems;
 }
 
+/** The voices a story can use: its own (stories/<id>/voices) and the kit's. */
+function savedVoices(id) {
+  const found = [path.join(storyDir(id), 'voices'), path.join(ROOT, 'kit', 'voices')].flatMap((dir) => {
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir).filter((f) => f.endsWith('.flac') && existsSync(path.join(dir, `${f.slice(0, -5)}.json`)))
+      .map((f) => f.slice(0, -5));
+  });
+  return [...new Set(found)].sort();
+}
+
+const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+const isNote = (x) => typeof x === 'string' && x.trim() && !/[()]/.test(x);
+const PART_KEYS = ['speaker', 'text', 'emotion', 'pause', 'take'];
+
+/** A shot's speaker, parts, emotion and take, for the voxcpm2 voice. */
+function lineProblems(shot, cast) {
+  const problems = [];
+  const check = (line, where) => {
+    if (line.speaker !== undefined && !Object.hasOwn(cast, line.speaker)) {
+      problems.push(`story.json: ${where}: unknown speaker "${line.speaker}". Add it to "voice.cast" `
+        + `(listed now: ${Object.keys(cast).join(', ') || 'nobody'}), or leave "speaker" out for the narrator`);
+    }
+    if (line.emotion !== undefined && !isNote(line.emotion)) {
+      problems.push(`story.json: ${where}: "emotion" is a short style note in plain words, without brackets`);
+    }
+    if (line.take !== undefined && !(Number.isInteger(line.take) && line.take >= 1)) {
+      problems.push(`story.json: ${where}: "take" is a whole number, 1 or more`);
+    }
+  };
+  const { parts } = shot;
+  if (parts === undefined) {
+    check(shot, `shot ${shot.id}`);
+    return problems;
+  }
+  for (const key of ['speaker', 'emotion', 'take']) {
+    if (shot[key] !== undefined) problems.push(`story.json: shot ${shot.id} has "parts", so "${key}" goes on a part, not on the shot`);
+  }
+  if (!Array.isArray(parts) || !parts.length || !parts.every((p) => isObject(p) && typeof p.text === 'string' && p.text.trim())) {
+    problems.push(`story.json: shot ${shot.id}: "parts" is a list of { "text": ... } objects`);
+    return problems;
+  }
+  parts.forEach((part, i) => {
+    const where = `shot ${shot.id}, part ${i + 1}`;
+    for (const key of Object.keys(part)) {
+      if (!PART_KEYS.includes(key)) problems.push(`story.json: ${where}: unknown setting "${key}" (a part has ${PART_KEYS.join(', ')})`);
+    }
+    check(part, where);
+    if (part.pause !== undefined && i === parts.length - 1) {
+      problems.push(`story.json: ${where}: the last part takes no "pause"; the shot's "pause" covers what follows`);
+    } else if (part.pause !== undefined && !(Number.isFinite(part.pause) && part.pause >= 0.1)) {
+      problems.push(`story.json: ${where}: "pause" is seconds of silence, 0.1 or more`);
+    }
+  });
+  const joined = parts.map((p) => p.text).join(' ');
+  if (joined !== shot.text) {
+    problems.push(`story.json: shot ${shot.id}: the parts joined by one space must equal its "text".\n`
+      + `      text:  ${shot.text}\n      parts: ${joined}`);
+  }
+  return problems;
+}
+
+/** A caption phrase has one colour per speaker, so it must not run from one speaker into the next. */
+function chunkProblems(shot, chunks) {
+  const who = (shot.parts ?? [shot]).flatMap((p) => p.text.split(' ').map(() => p.speaker ?? 'narrator'));
+  let next = 0;
+  return chunks.flatMap((phrase) => {
+    const speakers = new Set(who.slice(next, next += phrase.split(' ').length));
+    return speakers.size < 2 ? [] : [`story.json: captions.chunks for shot ${shot.id}: "${phrase}" mixes two speakers `
+      + `(${[...speakers].join(' and ')}). Split the phrase where the speaker changes`];
+  });
+}
+
 /** Settings that depend on voice.engine. Nothing is silently ignored: what an engine cannot do is an error. */
-function voiceProblems(voice = {}, shots) {
+function voiceProblems(id, voice = {}, shots) {
   const engine = voice.engine ?? 'kokoro';
   const problems = [];
   const say = voice.say;
   const map = say && typeof say === 'object' && !Array.isArray(say)
     && Object.entries(say).every(([word, sound]) => word.trim() && typeof sound === 'string' && sound.trim());
   if (say !== undefined && !map) problems.push('story.json: "voice.say" must map written words to how they sound, both non-empty text');
-  if (engine === 'kokoro') {
-    if (!Number.isFinite(voice.speed)) problems.push('story.json: "voice.speed" must be a number');
+  if (engine === 'kokoro') { // an old story: its recording is reused, so speed, lang and samples are not looked at
+    if (voice.cast !== undefined) problems.push('story.json: "voice.cast" needs "voice.engine": "voxcpm2"');
     for (const s of shots) {
-      if (s.emotion !== undefined) problems.push(`story.json: shot ${s.id} has "emotion", which needs "voice.engine": "voxcpm2"`);
+      for (const key of ['emotion', 'speaker', 'parts', 'take']) {
+        if (s[key] !== undefined) problems.push(`story.json: shot ${s.id} has "${key}", which needs "voice.engine": "voxcpm2"`);
+      }
     }
   } else if (engine === 'voxcpm2') {
     for (const key of ['speed', 'lang', 'samples']) {
       if (voice[key] !== undefined) problems.push(`story.json: the voxcpm2 voice has no "voice.${key}" setting: remove it`);
     }
-    const saved = readdirSync(path.join(ROOT, 'kit', 'voices')).filter((f) => f.endsWith('.flac')).map((f) => f.slice(0, -5));
+    const saved = savedVoices(id);
     if (voice.name !== undefined && !saved.includes(voice.name)) {
       problems.push(`story.json: "voice.name" must be one of the saved voices: ${saved.join(', ')}`);
+    }
+    const cast = voice.cast ?? {};
+    if (!isObject(cast)) problems.push('story.json: "voice.cast" maps a speaker\'s name to { "voice": ... }');
+    for (const [who, member] of Object.entries(isObject(cast) ? cast : {})) {
+      if (who === 'narrator') problems.push('story.json: "voice.cast": the narrator is "voice.name", not a cast member');
+      if (!saved.includes(member?.voice)) {
+        problems.push(`story.json: "voice.cast" "${who}": there is no saved voice "${member?.voice}". Saved voices: ${saved.join(', ')}. `
+          + `Make one with: npm run voice -- ${id} <voice-name> "<description>"`);
+      }
+      for (const key of Object.keys(member ?? {})) {
+        if (!['voice', 'color', 'highlight'].includes(key)) problems.push(`story.json: "voice.cast" "${who}": unknown setting "${key}"`);
+      }
     }
     // Kokoro's phonemes would be read out as letters, so only plain spellings are taken
     if (map && !Object.entries(say).every(([word, sound]) => !/\s/.test(word.trim()) && /^[A-Za-z' -]+$/.test(sound))) {
       problems.push('story.json: for voxcpm2, "voice.say" maps one written word to a plain spelling of how it sounds '
         + '(letters, spaces, hyphens and apostrophes), not phonemes');
     }
-    for (const s of shots) {
-      if (s.emotion !== undefined && !(typeof s.emotion === 'string' && s.emotion.trim() && !/[()]/.test(s.emotion))) {
-        problems.push(`story.json: shot ${s.id}: "emotion" is a short style note in plain words, without brackets`);
-      }
-    }
+    for (const shot of shots) problems.push(...lineProblems(shot, isObject(cast) ? cast : {}));
   } else {
-    problems.push(`story.json: "voice.engine" is "${engine}"; use "voxcpm2", or "kokoro" (the same as leaving it out)`);
+    problems.push(`story.json: "voice.engine" is "${engine}"; use "voxcpm2" (leaving it out is only for old stories with a recording)`);
   }
   return problems;
 }
@@ -133,13 +214,15 @@ function loadStory(id) {
     && locks.every((t, i) => Number.isFinite(t) && t >= 0 && t < story.voice.duration && (i === 0 || t > locks[i - 1])))) {
     problems.push('story.json: "voice.lockStarts" must be rising start times in seconds, at most one for each shot');
   }
-  problems.push(...voiceProblems(story.voice, shots));
+  problems.push(...voiceProblems(id, story.voice, shots));
   shots.forEach((s, i) => {
     if (s.id !== i + 1) problems.push(`story.json: shot number ${i + 1} must have "id": ${i + 1}`);
     if (!s.text?.trim()) problems.push(`story.json: shot ${s.id} has no "text"`);
     const chunks = story.captions?.chunks?.[i];
     if (story.captions && chunks?.join(' ') !== s.text) {
       problems.push(`story.json: captions.chunks for shot ${s.id} must join back to exactly its text: "${s.text}"`);
+    } else if (chunks && story.voice?.engine === 'voxcpm2' && !lineProblems(s, story.voice.cast ?? {}).length) {
+      problems.push(...chunkProblems(s, chunks));
     }
   });
   problems.push(...musicProblems(music.shots ?? [], shots));
@@ -155,17 +238,38 @@ function needTools() {
 const python = (label, script, id) => run(label, PYTHON, [`kit/${script}`, id]);
 const render = (label, id, ...args) => run(label, process.execPath, ['kit/render.mjs', id, ...args]);
 
-function voice({ id, story }) {
-  if (story.voice.engine !== 'voxcpm2') return python('Voice and timing', 'voice.py', id);
-  if (!existsSync(VOICE_PYTHON)) fail(`The VoxCPM2 voice is not set up yet. Run:\n  ${VOICE_SETUP}`);
-  return run('Voice and timing (VoxCPM2)', VOICE_PYTHON, ['kit/voice_vox.py', id]);
+/** Old stories (no "voice.engine") were recorded with a voice the kit no longer has: reuse, never overwrite. */
+function oldRecording({ id, dir, story }) {
+  const missing = ['audio/narration.wav', 'audio/narration.json', 'timing.json'].filter((f) => !existsSync(path.join(dir, f)));
+  let reason = missing.length && `stories/${id} has no ${missing.join(', ')}`;
+  if (!reason) {
+    const { lines } = readJson(path.join(dir, 'audio', 'narration.json'));
+    if (lines.length !== story.shots.length || lines.some((l, i) => l.text !== story.shots[i].text)) {
+      reason = 'the shot texts in story.json no longer match audio/narration.json';
+    }
+  }
+  if (reason) {
+    fail(`This is an old story and ${reason}. Its old voice can no longer record. To record it in the new voice, `
+      + 'set "voice.engine": "voxcpm2" in story.json and remove "voice.speed", "voice.lang" and "voice.samples" '
+      + '(also the old "voice.name" and any "voice.say"). This changes the timings.');
+  }
+  console.log(`\n== Voice: using the recorded narration in stories/${id}/audio`);
 }
 
-/** Records the voice only if it is missing or story.json changed since. */
+function voice(s) {
+  if (s.story.voice.engine !== 'voxcpm2') return oldRecording(s);
+  if (!existsSync(VOICE_PYTHON)) fail('The voice is not set up yet. Run: npm run setup');
+  return run('Voice and timing', VOICE_PYTHON, ['kit/voice_vox.py', s.id]);
+}
+
+/** Records the voice only if it is missing, or story.json or one of the story's own voices changed since. */
 function voiceIfStale(s) {
   const { dir } = s;
+  if (s.story.voice.engine !== 'voxcpm2') return oldRecording(s);
   const made = ['audio/narration.json', 'audio/narration.wav', 'timing.json'].map((f) => path.join(dir, f));
-  const changed = statSync(path.join(dir, 'story.json')).mtimeMs;
+  const own = path.join(dir, 'voices');
+  const inputs = [path.join(dir, 'story.json'), ...(existsSync(own) ? readdirSync(own).map((f) => path.join(own, f)) : [])];
+  const changed = Math.max(...inputs.map((f) => statSync(f).mtimeMs));
   if (made.every((f) => existsSync(f) && statSync(f).mtimeMs >= changed)) return;
   voice(s);
 }
@@ -188,20 +292,29 @@ function probe(file, story) {
 const commands = {
   setup() {
     if (Number(process.versions.node.split('.')[0]) < 20) fail('Node.js 20 or newer is needed: https://nodejs.org');
+    if (process.platform !== 'darwin' || process.arch !== 'arm64') fail('The voice needs an Apple Silicon Mac (MLX).');
     if (!has('ffmpeg') || !has('ffprobe')) fail('ffmpeg is not installed. Install it with: brew install ffmpeg');
     if (!existsSync('/Applications/Google Chrome.app')) fail('Google Chrome is needed: https://www.google.com/chrome');
+    const notice = 'Note: the first voice recording downloads the voice models, about 6.7 GB, and recording needs about 12 GB of free memory.';
+    console.log(notice);
     run('Node packages', 'npm', ['ci']);
     const uv = has('uv', ['--version']);
-    if (!existsSync(PYTHON)) {
-      if (uv) run('Python environment', 'uv', ['venv', '--python', '3.12', '.venv']);
-      else if (has('python3.12', ['--version'])) run('Python environment', 'python3.12', ['-m', 'venv', '.venv']);
-      else fail('Python 3.12 is needed. Install uv (https://docs.astral.sh/uv/) or run: brew install python@3.12');
+    // two environments, so that the voice's packages never change the ones music and sound are made with
+    for (const [label, dir, python, requirements] of [
+      ['music and sound', '.venv', PYTHON, 'requirements'],
+      ['voice', '.venv-voice', VOICE_PYTHON, 'requirements-voice'],
+    ]) {
+      if (!existsSync(python)) {
+        if (uv) run(`Python environment (${label})`, 'uv', ['venv', '--python', '3.12', dir]);
+        else if (has('python3.12', ['--version'])) run(`Python environment (${label})`, 'python3.12', ['-m', 'venv', dir]);
+        else fail('Python 3.12 is needed. Install uv (https://docs.astral.sh/uv/) or run: brew install python@3.12');
+      }
+      const packages = ['-r', `kit/${requirements}.txt`, '-c', `kit/${requirements}.lock.txt`];
+      if (uv) run(`Python packages (${label})`, 'uv', ['pip', 'install', '--python', python, ...packages]);
+      else run(`Python packages (${label})`, python, ['-m', 'pip', 'install', ...packages]);
     }
-    const packages = ['-r', 'kit/requirements.txt', '-c', 'kit/requirements.lock.txt'];
-    if (uv) run('Python packages (large download the first time)', 'uv', ['pip', 'install', '--python', PYTHON, ...packages]);
-    else run('Python packages (large download the first time)', PYTHON, ['-m', 'pip', 'install', ...packages]);
     console.log('\nSetup finished. Try: npm run build -- template');
-    console.log('The first voice recording also downloads the Kokoro voice model (about 330 MB).');
+    console.log(notice);
   },
 
   new() {
@@ -227,6 +340,30 @@ const commands = {
     needTools();
     voiceIfStale(s);
     render('Contact sheet (start, middle and end of every shot)', s.id, 'sheet');
+  },
+
+  voice() {
+    const [voiceName, ...args] = rest;
+    const usage = 'Make a voice for a story\'s character from a written description, then pick one of the candidates:\n'
+      + '  npm run voice -- <story> <voice-name> "a gruff old man, slow, deep voice"\n'
+      + '  npm run voice -- <story> <voice-name> --pick 2\n'
+      + 'Describe an imagined voice (age, manner, accent). Never name or describe a real person.';
+    if (!name || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(voiceName ?? '') || !args.length) fail(usage);
+    if (!existsSync(storyDir(name))) fail(`There is no story called "${name}". Stories: ${stories().join(', ')}`);
+    const from = path.join(ROOT, 'out', name, 'voice-candidates');
+    if (args[0] !== '--pick') {
+      if (args.length !== 1 || args[0].trim().length < 10) fail(usage);
+      if (!existsSync(VOICE_PYTHON)) fail('The voice is not set up yet. Run: npm run setup');
+      run('Voice candidates (VoxCPM2)', VOICE_PYTHON, ['kit/voice_design.py', name, voiceName, args[0]]);
+      return;
+    }
+    const files = ['flac', 'json'].map((ext) => path.join(from, `${voiceName}-${args[1]}.${ext}`));
+    if (!files.every((f) => existsSync(f))) fail(`There is no candidate ${args[1]} for "${voiceName}" in ${rel(from)}`);
+    const to = path.join(storyDir(name), 'voices');
+    mkdirSync(to, { recursive: true });
+    // written, not copied, so the files are new and the next preview records with this voice
+    for (const file of files) writeFileSync(path.join(to, `${voiceName}${path.extname(file)}`), readFileSync(file));
+    console.log(`Saved stories/${name}/voices/${voiceName}. Use "${voiceName}" as "voice.name" or as a cast member's "voice".`);
   },
 
   stills() {

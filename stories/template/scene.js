@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createRobot } from '/kit/web/props/robot.js';
 import { createOutdoors } from '/kit/web/props/environment.js';
 import { clay, mesh, rbox, ball, tube } from '/kit/web/props/materials.js';
-import { lerp, smooth } from '/kit/web/util.js';
+import { lerp, smooth, speakerAt } from '/kit/web/util.js';
 import { createView, shotAt, eventTime } from '/kit/web/camera.js';
 import { GARDENER, MEADOW, CUP_COLOR, SOIL_COLOR } from './cast.js';
 
@@ -16,7 +16,7 @@ const SPROUT = 0.6, HELLO = 1.3;      // shot 4
 
 const PATCH = [0.45, 0, 0.75];        // the patch of dirt
 
-export function create({ story, timing }) {
+export function create({ story, timing, narration }) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, story.width / story.height, 0.1, 100);
   const view = createView(camera);
@@ -63,10 +63,12 @@ export function create({ story, timing }) {
       stand(-0.45, [-0.09, 0.52, 1.0], { headPitch: 0.38 * smooth(0.1, 0.9, s), headYaw: 0.3, headRoll: 0.12 * smooth(1, 1.6, s) });
       return { focus: view([-0.05, 0.68, 0.75], 0.05, 1.6, lerp(7.6, 6.8, smooth(0, 1, u))), dof: 12, bloom: 0.2, exposure: 0.95 };
     },
-    3(s, u) { // pouring
+    3(s, u, talking) { // pouring, and a word to the seed
       const tip = smooth(0.05, 0.4, s);
       const hand = [lerp(-0.09, 0.23, tip), lerp(0.52, 0.66, tip), lerp(1.0, 0.77, tip)];
-      stand(-0.4, hand, { headPitch: 0.34, lean: 0.14 * tip, headYaw: 0.2 });
+      // the one who speaks nods and its eyes brighten, so it reads with the sound off
+      stand(-0.4, hand, { headPitch: 0.34 + (talking ? 0.1 * Math.sin(s * 11) : 0), lean: 0.14 * tip, headYaw: 0.2,
+        eyes: talking ? 1.35 : 0.9 });
       cup.rotation.z = -1.5 * tip;
       DRIPS.forEach((start, i) => {
         const k = (s - start) / FALL;
@@ -109,7 +111,7 @@ export function create({ story, timing }) {
       cup.rotation.set(0, 0, 0);
       sprout.visible = false;
       for (const d of drops) d.visible = false;
-      return shots[shot](s, u);
+      return shots[shot](s, u, speakerAt(narration, t) === 'Gardener');
     },
   };
 }

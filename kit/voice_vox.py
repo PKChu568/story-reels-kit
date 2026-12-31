@@ -2,16 +2,18 @@
 
 usage: .venv-voice/bin/python kit/voice_vox.py <story-id>
 
-Writes the same stories/<id>/audio/narration.wav, narration.json and ../timing.json as voice.py.
-The voice is a saved one from kit/voices/ (voice.name). A shot with an "emotion" is spoken from the voice's clip
-plus that style note; a shot without one from the clip plus its transcript, which is steadier. The two are never
-combined, because the note is then read aloud.
+Writes the same stories/<id>/audio/narration.wav, narration.json and ../timing.json.
+A voice is a saved one from stories/<id>/voices/ or kit/voices/. The narrator's is voice.name; other speakers are
+listed in voice.cast, and a shot's "parts" say who speaks what, one after another. A line with an "emotion" is
+spoken from the voice's clip plus that style note; a line without one from the clip plus its transcript, which is
+steadier. The two are never combined, because the note is then read aloud.
 
 The model reports no word times and sometimes drops or adds words, so each take is checked with a speech
 recogniser and timed with a forced aligner. A bad take is made again with the next seed, in a fixed order.
+"take": 2 on a line keeps the second take that passes, for a line that passed but does not sound right.
 Good takes are kept in audio/cache/, so only changed lines are recorded again. There is no fallback voice.
 
-voice.say here is a plain spelling for the voice to read, such as {"Alder": "Allder"}; captions keep the word.
+voice.say is a plain spelling for the voice to read, such as {"Alder": "Allder"}; captions keep the word.
 """
 import hashlib
 import json
@@ -44,16 +46,31 @@ STEPS, CFG, MAX_PATCHES = 10, 2.0, 600
 TRIES, SEED_STEP = 6, 101  # seeds tried for a line: the story's seed, then 101 more each time
 VERSION = 1  # raise it when the way a take is made, trimmed, checked or timed changes: it empties the cache
 TARGET_DB, WHISPER_DB = -23.0, -33.0
+PART_PAUSE = 0.35  # seconds of silence between two parts of a shot, unless the part says otherwise
 
 
-def parts_of(shot, voice):
-    """What is said in a shot, as a list of parts. One speaker for now; each part is recorded on its own."""
-    return [{"speaker": voice, "text": shot["text"], "emotion": shot.get("emotion")}]
+def parts_of(shot, cfg):
+    """What is said in a shot, as a list of parts, each recorded on its own. A shot without "parts" is one part."""
+    cast = cfg.get("cast", {})
+    parts = []
+    for p in shot.get("parts", [shot]):
+        speaker = p.get("speaker")
+        parts.append({
+            "speaker": speaker or "narrator",
+            "voice": cast[speaker]["voice"] if speaker else cfg.get("name", "narrator"),
+            "text": p["text"], "emotion": p.get("emotion"), "take": p.get("take", 1),
+            # a shot's own "pause" means something else: its share of the silence after the line
+            "pause": p.get("pause", PART_PAUSE) if "parts" in shot else 0.0,
+        })
+    return parts
 
 
-def load_voice(name):
-    clip = VOICES / f"{name}.flac"
-    return clip, json.loads((VOICES / f"{name}.json").read_text())["transcript"]
+def load_voice(story_dir, name):
+    """A story's own voice wins over a kit voice of the same name."""
+    folder = story_dir / "voices"
+    if not (folder / f"{name}.flac").exists():
+        folder = VOICES
+    return folder / f"{name}.flac", json.loads((folder / f"{name}.json").read_text())["transcript"]
 
 
 def complete(folder):
@@ -151,14 +168,14 @@ def word_times(models, audio16k, text, say, seconds):
     return words
 
 
-def record(models, story, shot, part, known):
-    """Return (audio, words, seed) for one part: the first seed whose take passes the checks."""
+def record(models, story, shot, part, clip, transcript, known):
+    """Return (audio, words, seed, seeds tried) for one part: the take-th seed whose audio passes the checks."""
     say = story["voice"].get("say", {})
-    text = part["text"]
+    text, take = part["text"], part["take"]
     spoken = replace_words(text, say, say.get)
-    clip, transcript = load_voice(part["speaker"])
-    failures = []
-    for n in range(TRIES):
+    failures, passed = [], 0
+    tries = TRIES * take
+    for n in range(tries):
         seed = story["seed"] + n * SEED_STEP
         audio = models.speak(spoken, clip, transcript, part["emotion"], seed)
         loud = windows(audio, 0.01).max()
@@ -172,35 +189,41 @@ def record(models, story, shot, part, known):
         if not problem and not (matches(text, heard, known) or matches(spoken, heard, known)):
             problem = "the words differ"
         if not problem:
-            return audio, word_times(models, audio16k, text, say, len(audio) / SR), seed
+            passed += 1
+            if passed == take:
+                return audio, word_times(models, audio16k, text, say, len(audio) / SR), seed, n + 1
+            continue
         failures.append(f"seed {seed}: {problem}; heard \"{heard}\"")
         print(f"  shot {shot['id']}: trying another seed ({failures[-1]})", flush=True)
+    wanted = f"only {passed} of the {take} good takes asked for" if take > 1 else "none"
     raise SystemExit(
-        f"\nshot {shot['id']}: none of {TRIES} takes of this line is right:\n  {text}\n  " + "\n  ".join(failures)
+        f"\nshot {shot['id']}: {wanted} in {tries} tries for this line:\n  {text}\n  " + "\n  ".join(failures)
         + "\nWhat to do: reword the line; if a name is misheard, give voice.say a plain spelling of how it sounds; "
-          "change or remove the shot's emotion; or change \"seed\" in story.json (records every line again).")
+          "change or remove the line's emotion or take; or change \"seed\" in story.json (records every line again).")
 
 
 def cached_record(models, cache, story, shot, part, known):
     """record(), unless a take made from exactly the same ingredients is already in the story's audio/cache."""
     say = story["voice"].get("say", {})
-    clip, transcript = load_voice(part["speaker"])
+    clip, transcript = load_voice(cache.parent.parent, part["voice"])
     key = hashlib.sha256(json.dumps([
         VERSION, VOICE_MODEL, ALIGNER, RECOGNISER, STEPS, CFG, MAX_PATCHES, TRIES, SEED_STEP, story["seed"],
         hashlib.sha256(clip.read_bytes()).hexdigest(), None if part["emotion"] else transcript,
         part["text"], replace_words(part["text"], say, say.get), part["emotion"],
         sorted(known & set(tokens(part["text"]))),
+        *([part["take"]] if part["take"] > 1 else []),  # left out for take 1, so takes kept before are still found
     ]).encode()).hexdigest()[:24]
     wav, info = cache / f"{key}.wav", cache / f"{key}.json"
+    label = f"  shot {shot['id']} {part['speaker']}"
     if info.exists() and wav.exists():
         saved = json.loads(info.read_text())
         audio, _ = sf.read(wav, dtype="float32")
-        print(f"  shot {shot['id']}: kept from before (seed {saved['seed']})")
+        print(f"{label}: kept from before (seed {saved['seed']}, {len(audio) / SR:.2f}s)")
         return key, audio, saved["words"]
-    audio, words, seed = record(models, story, shot, part, known)
+    audio, words, seed, tried = record(models, story, shot, part, clip, transcript, known)
     sf.write(wav, audio, SR, subtype="FLOAT")  # float, so a kept take is bit for bit the recorded one
     info.write_text(json.dumps({"seed": seed, "text": part["text"], "words": words}) + "\n")
-    print(f"  shot {shot['id']}: recorded, seed {seed}, {len(audio) / SR:.2f}s", flush=True)
+    print(f"{label}: recorded, seed {seed}, tries {tried}, {len(audio) / SR:.2f}s", flush=True)
     return key, audio, words
 
 
@@ -217,13 +240,44 @@ def level(audio, emotion):
     return audio * np.float32(10 ** ((target - now) / 20))
 
 
+def quiet_edges(audio):
+    """Seconds of near silence that trimming left at the start and the end of a take."""
+    rms = windows(audio, 0.01)
+    loud = np.where(rms > 0.01 * rms.max())[0]
+    return loud[0] * 0.01, max(len(audio) / SR - (loud[-1] + 1) * 0.01, 0.0)
+
+
 def join(takes):
-    """The parts of one shot, one after another, with their word times moved along."""
-    words, offset = [], 0.0
-    for audio, part_words in takes:
+    """The parts of one shot, one after another. `takes` is a list of (audio, words, pause after it).
+
+    The pause is the silence that is heard, so the quiet ends of the two takes count towards it. Returns the
+    audio, the word times moved along, and (start, end) of the sound of every part.
+    """
+    pieces, words, spans, length, before = [], [], [], 0, 0.0
+    for n, (audio, part_words, _) in enumerate(takes):
+        lead, tail = quiet_edges(audio)
+        if n:
+            gap = np.zeros(max(int(round((takes[n - 1][2] - before - lead) * SR)), 0), dtype=np.float32)
+            pieces.append(gap)
+            length += len(gap)
+        offset = length / SR
         words += [{**w, "start": w["start"] + offset, "end": w["end"] + offset} for w in part_words]
-        offset += len(audio) / SR
-    return np.concatenate([audio for audio, _ in takes]), words
+        spans.append((offset + lead, offset + len(audio) / SR - tail))
+        pieces.append(audio)
+        length += len(audio)
+        before = tail
+    return np.concatenate(pieces), words, spans
+
+
+def add_speakers(meta, said):
+    """Put into narration.json who speaks each word, and when each part of a line sounds."""
+    for line, (parts, spans) in zip(meta, said):
+        speakers = [p["speaker"] for p in parts for _ in p["text"].split()]
+        for word, speaker in zip(line["words"], speakers):
+            word["speaker"] = speaker
+        line["parts"] = [{"speaker": p["speaker"], "emotion": p["emotion"],
+                          "start": round(line["start"] + a, 3), "end": round(line["start"] + b, 3)}
+                         for p, (a, b) in zip(parts, spans)]
 
 
 def main():
@@ -235,21 +289,24 @@ def main():
     cache.mkdir(parents=True, exist_ok=True)
     known = names([s["text"] for s in story["shots"]], cfg.get("say", {}))
 
-    models, lines, used = Models(), [], set()
+    models, lines, said, used = Models(), [], [], set()
     for shot in story["shots"]:
-        takes = []
-        for part in parts_of(shot, voice):
+        takes, parts = [], parts_of(shot, cfg)
+        for part in parts:
             key, audio, words = cached_record(models, cache, story, shot, part, known)
             used.add(key)
-            takes.append((level(audio, part["emotion"]), words))
-        lines.append(join(takes))
+            takes.append((level(audio, part["emotion"]), words, part["pause"]))
+        audio, words, spans = join(takes)
+        lines.append((audio, words))
+        said.append((parts, spans))
     for old in cache.iterdir():  # only after every line worked, so the cache holds this script and no more
         if old.stem not in used:
             old.unlink()
 
     audio, meta, speech = assemble(story, lines, SR, "voice.duration or voice.maxPause")
+    add_speakers(meta, said)
     write(story_dir, story, audio, SR, meta, speech, f"{voice} (VoxCPM2)", {"voice": voice, "engine": "voxcpm2"},
-          "Qwen3-ForcedAligner word times on each trimmed line")
+          "Qwen3-ForcedAligner word times on each trimmed part")
 
 
 if __name__ == "__main__":

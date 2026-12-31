@@ -1,0 +1,7 @@
+{
+  "description": "A six year old British girl, small high childish voice, sweet and curious",
+  "transcript": "I drew a picture of our house today, and I put a big yellow sun right over the chimney.",
+  "model": "mlx-community/VoxCPM2-bf16",
+  "revision": "a7fb80d9056983135a54ca3f71fcc5a637ccddf5",
+  "seed": 44
+}

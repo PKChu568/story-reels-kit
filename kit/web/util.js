@@ -15,6 +15,9 @@ export const smooth = (a, b, x) => {
   return k * k * (3 - 2 * k);
 };
 export const mix = (a, b, k) => a.map((x, i) => lerp(x, b[i], k));
+/** Who is speaking at time t ("narrator" or a voice.cast name), or null in a silence. Needs the voxcpm2 voice. */
+export const speakerAt = (narration, t) =>
+  narration.lines.flatMap((l) => l.parts ?? []).find((p) => t >= p.start && t < p.end)?.speaker ?? null;
 /** Piecewise eased keyframes: [[time, value], ...]. */
 export const keys = (s, list) => {
   if (s <= list[0][0]) return list[0][1];

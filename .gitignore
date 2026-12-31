@@ -7,7 +7,10 @@ __pycache__/
 
 # Made by the build
 out
-stories/*/audio/
+stories/*/audio/*
+# the shared example keeps its recording: the voice it was made with is gone
+!stories/the-400th-night/audio/narration.wav
+!stories/the-400th-night/audio/narration.json
 
 # Private working files
 docs/plans/

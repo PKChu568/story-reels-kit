@@ -10,6 +10,7 @@
     "new": "node kit/cli.mjs new",
     "preview": "node kit/cli.mjs preview",
     "stills": "node kit/cli.mjs stills",
+    "voice": "node kit/cli.mjs voice",
     "build": "node kit/cli.mjs build",
     "check": "node kit/cli.mjs check"
   },

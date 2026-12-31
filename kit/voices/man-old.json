@@ -1,0 +1,7 @@
+{
+  "description": "A gruff old British man of about seventy five, gravelly, rough, deep voice, slow",
+  "transcript": "I have lived in this valley all my life, and I have seen a good many winters come and go.",
+  "model": "mlx-community/VoxCPM2-bf16",
+  "revision": "a7fb80d9056983135a54ca3f71fcc5a637ccddf5",
+  "seed": 11
+}

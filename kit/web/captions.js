@@ -58,7 +58,8 @@ export async function createCaptions({ story, timing, narration }) {
         ctx.lineWidth = style.outlineWidth;
         ctx.strokeText(w.word, x, y);
         ctx.shadowColor = 'transparent';
-        ctx.fillStyle = w.start === current.start ? style.highlight : style.color;
+        const member = story.voice.cast?.[w.speaker]; // so that a muted video still shows who speaks
+        ctx.fillStyle = w.start === current.start ? member?.highlight ?? style.highlight : member?.color ?? style.color;
         ctx.fillText(w.word, x, y);
         x += w.size + space;
       }

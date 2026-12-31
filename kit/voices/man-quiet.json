@@ -1,0 +1,7 @@
+{
+  "description": "A British man of forty two, precise and reserved, quiet, measured speech, kind underneath",
+  "transcript": "I have checked the figures twice, and I am quite certain that the answer is correct.",
+  "model": "mlx-community/VoxCPM2-bf16",
+  "revision": "a7fb80d9056983135a54ca3f71fcc5a637ccddf5",
+  "seed": 22
+}

@@ -1,7 +1,6 @@
-"""What both voice engines share: silence trimming, spreading the pauses, shot times and writing the files.
+"""What the voice step needs besides the model: silence trimming, spreading the pauses, shot times and writing the files.
 
-voice.py (Kokoro, .venv) and voice_vox.py (VoxCPM2, .venv-voice) import this, so it needs only numpy and
-soundfile. A "line" here is (audio, words) for one shot, and each word is {"word", "start", "end"} in
+voice_vox.py imports this. It needs only numpy and soundfile. A "line" here is (audio, words) for one shot, and each word is {"word", "start", "end"} in
 seconds from the start of that audio.
 """
 import json

@@ -1,26 +1,26 @@
 {
   "fps": 30,
-  "duration": 13.0,
+  "duration": 15.0,
   "shots": [
     {
       "shot": 1,
       "start": 0.0,
-      "end": 4.5333
+      "end": 4.4333
     },
     {
       "shot": 2,
-      "start": 4.5333,
-      "end": 7.1333
+      "start": 4.4333,
+      "end": 6.8
     },
     {
       "shot": 3,
-      "start": 7.1333,
-      "end": 9.6
+      "start": 6.8,
+      "end": 11.2667
     },
     {
       "shot": 4,
-      "start": 9.6,
-      "end": 13.0
+      "start": 11.2667,
+      "end": 15.0
     }
   ]
 }

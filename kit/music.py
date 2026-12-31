@@ -497,9 +497,10 @@ def build_mix(cfg, music, narration, voice_path, out):
     dipped = eq(bed, lambda f: bell(f, 2200, 0.9, -4.0))  # extra room for consonants
     bed = bed + (dipped - bed) * gate[:, None]
     bed *= amp(-mx["duckDb"] * gate)[:, None]
-    # a loud musical moment under a line gets pulled down further, for that line only
+    # a loud musical moment under a line gets pulled down further, for that line only. A line spoken in parts is
+    # checked part by part, so that a whisper is not hidden in the average with a louder speaker
     extra = np.zeros(n)
-    for line in narration["lines"]:
+    for line in (part for whole in narration["lines"] for part in whole.get("parts", [whole])):
         a, b = int(line["start"] * SR), min(n, int(line["end"] * SR))
         margin = rms_db(voice[a:b], slice(None)) - rms_db(bed[a:b], slice(None))
         extra[max(0, a - SR // 8):min(n, b + SR // 8)] = max(0.0, mx["minVoiceOverMusicDb"] - margin)
