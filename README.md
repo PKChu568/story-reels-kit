@@ -106,6 +106,15 @@ about 5 minutes for voice, music and sound. Detailed scenes take longer. The sou
 to compare voices. If the script does not fit the length, the build says so. `maxPause` (optional) is the
 longest silence allowed between lines, in seconds; the default is 1.8.
 
+`lockStarts` (optional) is a list of start times in seconds for the first lines of a story, so that they
+stay where they are when you record again, for example after adding shots at the end. Only the later
+lines are spread over the rest of the video, and the earlier sound keeps its loudness. Use 6 decimals to
+be exact to the sample.
+
+`say` (optional) fixes how a word is spoken: `"say": { "Balaam": "bˈAləm" }`. The key is the word as
+written (capitals matter, and `Balaam's` needs its own entry); the value is Kokoro's phonemes for it.
+Captions still show the written word.
+
 **Captions** (`story.json`, `captions`): `size`, `color`, `highlight` (the word being spoken),
 `outline`, `y` (height on screen: 0 is the top, 1 the bottom), `shotY` (a different height for some
 shots). `chunks` says which words appear together; each shot's chunks must join back to its exact text.
@@ -128,7 +137,8 @@ they are all in `kit/sfx.py`.
 **Endings and background sound**: the sound normally loops, which suits short reels. For a film with an
 ending, set `"loop": false` in both `music.json` and `sfx.json`, and `endFade` for the length of the final
 fade in seconds. `beds` in `sfx.json` adds steady rain, a bus engine and room sound for each place. The
-notes at the top of `kit/sfx.py` list every option.
+notes at the top of `kit/sfx.py` list every option. Two for films with a lot of talking: `gapDb`
+lets a sound come up in the narrator's pauses, and `leadIns` adds a sound that ends where an event begins.
 
 ## Posting
 
@@ -154,5 +164,6 @@ from the app's library: the video already has its own.
 - The ready-made characters are small robots and the ready-made buildings are one kind of house. Other
   things (animals, people, a lighthouse) have to be built in the story's `scene.js`.
 - The narrator speaks English. Names and unusual words may be mispronounced, so listen every time.
-- The music has four instruments: music box, piano, soft pad and bass.
+- The music has a small set of instruments: music box, piano, soft pad, bass, clock tick, plucked string, tuba, brass, reed,
+  drum and shaker (plus a breath and a pop for comedy). The list is `INSTRUMENTS` in `kit/music.py`.
 - Pictures may differ very slightly on another computer or after Chrome updates.
