@@ -87,6 +87,16 @@ function loadStory(id) {
   }
   const shots = story.shots ?? [];
   if (shots.length < 2) problems.push('story.json: at least 2 shots are needed');
+  const locks = story.voice?.lockStarts;
+  if (locks !== undefined && !(Array.isArray(locks) && locks.length <= shots.length
+    && locks.every((t, i) => Number.isFinite(t) && t >= 0 && t < story.voice.duration && (i === 0 || t > locks[i - 1])))) {
+    problems.push('story.json: "voice.lockStarts" must be rising start times in seconds, at most one for each shot');
+  }
+  const say = story.voice?.say;
+  if (say !== undefined && !(say && typeof say === 'object' && !Array.isArray(say)
+    && Object.entries(say).every(([word, sound]) => word.trim() && typeof sound === 'string' && sound.trim()))) {
+    problems.push('story.json: "voice.say" must map written words to their phonemes, both non-empty text');
+  }
   shots.forEach((s, i) => {
     if (s.id !== i + 1) problems.push(`story.json: shot number ${i + 1} must have "id": ${i + 1}`);
     if (!s.text?.trim()) problems.push(`story.json: shot ${s.id} has no "text"`);

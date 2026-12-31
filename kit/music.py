@@ -11,6 +11,8 @@ The music is built on a circular timeline exactly as long as the video: notes,
 reverb and filters that run past the end wrap to the start, so it loops.
 A film that must not loop sets "loop": false in music.json: nothing wraps, and
 the last "endFade" seconds (default 0.3) fade out.
+A cue may set its own "tempo", and a note may carry extra values after the
+instrument (see the instrument, e.g. tuba: muffle, wonk).
 Note and section choices belong in music.json, not here.
 """
 import json
@@ -135,7 +137,125 @@ def tick(f, dur, vel, rng):
     return pan(fades(out * vel, 0.002, 0.03), 0.12)
 
 
-INSTRUMENTS = {"musicbox": musicbox, "piano": piano, "pad": pad, "bass": bass, "tick": tick}
+def overtones(t, phase, f, levels, rng):
+    """Sum of harmonics 1, 2, 3... of a tone whose running phase (radians) is given."""
+    return sum(lv * np.sin(phase * n + rng.uniform(0, TAU))
+               for n, lv in enumerate(levels, 1) if lv and f * n < 9000)
+
+
+def pluck(f, dur, vel, rng):
+    """A soft plucked string on a small wooden body."""
+    ring = 0.75 * (262 / f) ** 0.4
+    t = np.arange(int((min(dur, 3.0) + 0.5) * SR)) / SR
+    out = np.zeros_like(t)
+    for n in range(1, 12):
+        fn = f * n * np.sqrt(1 + 0.00008 * n * n)
+        if fn > 6500:
+            break
+        level = abs(np.sin(np.pi * n * 0.23)) / n ** (2.0 - 0.6 * vel)
+        out += level * np.sin(TAU * fn * t + rng.uniform(0, 0.5)) * np.exp(-t / (ring / (1 + 0.55 * (n - 1))))
+    wood = np.convolve(rng.standard_normal(len(t)), np.ones(24) / 24, "same")
+    out += 0.5 * wood * np.exp(-t / 0.006) + 0.12 * np.sin(TAU * 190 * t) * np.exp(-t / 0.03)
+    out *= np.where(t > dur, np.exp(-(t - dur) / 0.09), 1.0)
+    return pan(fades(out * vel ** 1.3, 0.004, 0.05), np.clip(np.log2(f / 392) * 0.25, -0.35, 0.35))
+
+
+def blown(f, dur, vel, rng, cents, scoop, vibrato, attack, release):
+    """Running phase and envelope of a blown note: it scoops up to pitch and then wavers."""
+    t = np.arange(int((dur + release) * SR)) / SR
+    bend = cents - scoop * np.exp(-t / 0.035) + vibrato * np.clip((t - 0.18) / 0.3, 0, 1) * np.sin(TAU * 5.1 * t)
+    phase = TAU * f * np.cumsum(2 ** (bend / 1200)) / SR
+    env = np.clip(t / attack, 0, 1) ** 1.5 * (0.82 + 0.18 * np.exp(-t / 0.12))
+    env *= np.where(t > dur, np.cos(np.clip((t - dur) / release, 0, 1) * np.pi / 2) ** 2, 1.0)
+    return t, phase, env
+
+
+def tuba(f, dur, vel, rng, muffle=0.0, wonk=0.0):
+    """Warm low brass. muffle 0..1 is something stuffed down the bell."""
+    t, phase, env = blown(f, dur, vel, rng, wonk * rng.uniform(-1, 1), 25 + wonk, 4, 0.05, 0.09)
+    cutoff = (380 + 750 * vel) * (1 - 0.8 * muffle)
+    levels = [(1 + (f * n / 330) ** 2) ** 0.15 / n ** 0.9 / np.sqrt(1 + (f * n / cutoff) ** 4)
+              for n in range(1, 17)]
+    out = overtones(t, phase, f, levels, rng)
+    air = np.convolve(rng.standard_normal(len(t)), np.ones(40) / 40, "same")
+    out += (0.12 + 0.8 * muffle) * air
+    return pan(fades(out * env * vel * (1 - 0.45 * muffle), 0.008, 0.03), 0.2)
+
+
+def brass(f, dur, vel, rng, wonk=8.0, where=0.0):
+    """A small village band section: two players who do not quite agree. wonk is in cents."""
+    out = None
+    for player, side in enumerate((-0.35, 0.35)):
+        cents = wonk * (rng.uniform(-0.5, 0.5) + (0.55 if player else -0.55))
+        t, phase, env = blown(f, dur, vel, rng, cents, 20 + 2 * wonk, 6, 0.035 + 0.02 * player, 0.08)
+        cutoff = 900 + 2400 * vel ** 2
+        levels = [1 / n ** 0.75 / np.sqrt(1 + (f * n / cutoff) ** 4) for n in range(1, 15)]
+        x = pan(overtones(t, phase, f, levels, rng) * env, np.clip(where + side, -1, 1))
+        late = int(player * wonk * 0.0012 * SR)  # the second player comes in a hair late
+        x = np.concatenate([np.zeros((late, 2)), x])
+        if out is None:
+            out = x
+        else:
+            size = max(len(out), len(x))
+            out = sum(np.pad(y, ((0, size - len(y)), (0, 0))) for y in (out, x))
+    return fades(out * vel ** 1.3 * 0.6, 0.006, 0.03)
+
+
+def reed(f, dur, vel, rng, honk=0.0):
+    """A woody reed pipe, mostly odd harmonics. honk 0..1 makes it goose-like."""
+    t, phase, env = blown(f, dur, vel, rng, 0.0, 15 + 160 * honk, 7, 0.03, 0.07)
+    levels = [1.0, 0.04 + 0.5 * honk, 0.45, 0.03 + 0.4 * honk, 0.2 + 0.2 * honk, 0.02 + 0.2 * honk, 0.09]
+    out = overtones(t, phase, f, levels, rng)
+    return pan(fades(out * env * vel ** 1.3 * 0.7, 0.008, 0.03), -0.2)
+
+
+def drum(f, dur, vel, rng):
+    """A soft hand drum, tuned to the note."""
+    t = np.arange(int(0.45 * SR)) / SR
+    phase = TAU * f * (t + 0.5 * 0.025 * (1 - np.exp(-t / 0.025)))
+    out = np.sin(phase) * np.exp(-t / 0.13) + 0.3 * np.sin(1.59 * phase) * np.exp(-t / 0.06)
+    skin = np.convolve(rng.standard_normal(len(t)), np.ones(14) / 14, "same")
+    out += 0.9 * skin * np.exp(-t / 0.012)
+    return pan(fades(out * vel ** 1.3, 0.002, 0.05), -0.1)
+
+
+def shaker(f, dur, vel, rng):
+    """A small seed shaker. The note only places it in the key."""
+    t = np.arange(int(0.11 * SR)) / SR
+    grain = np.diff(rng.standard_normal(len(t) + 1))
+    grain = np.convolve(grain, np.ones(6) / 6, "same")
+    env = np.clip(t / 0.018, 0, 1) * np.exp(-np.maximum(t - 0.018, 0) / 0.022)
+    return pan(fades(grain * env * vel, 0.003, 0.02), 0.3)
+
+
+def breath(f, dur, vel, rng):
+    """A tuba player breathing in, and in: air that swells and climbs for the whole length."""
+    t = np.arange(int((dur + 0.06) * SR)) / SR
+    k = np.clip(t / dur, 0, 1)
+    noise = rng.standard_normal(len(t))
+    low = np.convolve(noise, np.ones(48) / 48, "same")
+    high = np.convolve(noise, np.ones(14) / 14, "same")
+    air = (1 - k) * low * 2.2 + k * high
+    creak = np.sin(TAU * f * np.cumsum(2 ** (1.0 * k)) / SR)  # climbs an octave
+    out = (air * 1.3 + 0.22 * creak) * (0.12 + 0.88 * k ** 1.6)
+    return pan(fades(out * vel, 0.1, 0.05), 0.2)
+
+
+def pop(f, dur, vel, rng):
+    """Something stuck coming out of a tube all at once."""
+    t = np.arange(int(0.35 * SR)) / SR
+    phase = TAU * f * (t + 2.5 * 0.018 * (1 - np.exp(-t / 0.018)))
+    out = np.sin(phase) * np.exp(-t / 0.07)
+    puff = np.convolve(rng.standard_normal(len(t)), np.ones(8) / 8, "same")
+    out += 1.2 * puff * np.exp(-t / 0.014)
+    return pan(fades(out * vel, 0.001, 0.05), 0.2)
+
+
+INSTRUMENTS = {"musicbox": musicbox, "piano": piano, "pad": pad, "bass": bass, "tick": tick,
+               "pluck": pluck, "tuba": tuba, "brass": brass, "reed": reed, "drum": drum,
+               "shaker": shaker, "breath": breath, "pop": pop}
+# played exactly on the written time, with no human jitter: pads, the beat, and picture cues
+EXACT = {"pad", "drum", "breath", "pop"}
 
 
 # ---------- circular processing ----------
@@ -257,7 +377,8 @@ def cue_events(section, beats):
     A cue over a run of shots can "repeat" every so many beats, and is cut off at its end:
     nothing starts after it and held notes are released there.
     """
-    events = [(b, [nm], d, v, ins, None) for b, nm, d, v, ins in section.get("notes", [])]
+    # anything after the instrument in a note or chord is expression, passed on to the instrument
+    events = [(b, [nm], d, v, ins, x) for b, nm, d, v, ins, *x in section.get("notes", [])]
     events += [(c[0], c[1], c[2], c[3], c[4], c[5:]) for c in section.get("chords", [])]
     if "shots" not in section:
         return events
@@ -290,13 +411,14 @@ def shot_gain(cfg, shots, n):
 def build_music(cfg, timing):
     n = int(round(timing["duration"] * SR))
     shots = {s["shot"]: s for s in timing["shots"]}
-    beat, seed = 60 / cfg["tempo"], cfg["seed"]
+    seed = cfg["seed"]
     scale = {(NAMES[cfg["key"]["tonic"]] + i) % 12 for i in SCALES[cfg["key"]["mode"]]}
     loop = cfg.get("loop", True)
     total = n if loop else n + 10 * SR  # spare room, so tails never wrap back to the start
     bus, count, i, used = np.zeros((total, 2)), 0, 0, []
     for section in cfg["shots"]:
         start, end = span(section, shots)
+        beat = 60 / section.get("tempo", cfg["tempo"])  # a cue may set its own tempo
         for b, names, d, vel, ins, extra in cue_events(section, (end - start) / beat):
             for k, name in enumerate(names):
                 i += 1
@@ -304,7 +426,7 @@ def build_music(cfg, timing):
                 if midi(name) % 12 not in scale:
                     raise SystemExit(f"shot {section.get('shot') or section['shots']}: {name} is outside the key")
                 when, v = start + b * beat, vel
-                if ins != "pad":  # human timing and touch; the loop downbeat stays put
+                if ins not in EXACT:  # human timing and touch; the loop downbeat stays put
                     when += float(np.clip(rng.normal(0, 0.009), -0.018, 0.018)) if when > 0 else 0.0
                     v = float(np.clip(vel * rng.uniform(0.92, 1.08), 0, 1))
                 args = (freq(name), d * beat, v, rng) + tuple(extra or ())
