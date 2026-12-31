@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PYTHON = path.join(ROOT, '.venv', 'bin', 'python');
+// the VoxCPM2 voice has its own packages, so that they never change the ones finished videos were made with
+const VOICE_PYTHON = path.join(ROOT, '.venv-voice', 'bin', 'python');
+const VOICE_SETUP = 'uv venv --python 3.12 .venv-voice\n  uv pip install --python .venv-voice/bin/python '
+  + '-r kit/requirements-voice.txt -c kit/requirements-voice.lock.txt';
 const [command, name, ...rest] = process.argv.slice(2);
 
 class Problem extends Error {}
@@ -64,6 +68,43 @@ function musicProblems(cues, shots) {
   return problems;
 }
 
+/** Settings that depend on voice.engine. Nothing is silently ignored: what an engine cannot do is an error. */
+function voiceProblems(voice = {}, shots) {
+  const engine = voice.engine ?? 'kokoro';
+  const problems = [];
+  const say = voice.say;
+  const map = say && typeof say === 'object' && !Array.isArray(say)
+    && Object.entries(say).every(([word, sound]) => word.trim() && typeof sound === 'string' && sound.trim());
+  if (say !== undefined && !map) problems.push('story.json: "voice.say" must map written words to how they sound, both non-empty text');
+  if (engine === 'kokoro') {
+    if (!Number.isFinite(voice.speed)) problems.push('story.json: "voice.speed" must be a number');
+    for (const s of shots) {
+      if (s.emotion !== undefined) problems.push(`story.json: shot ${s.id} has "emotion", which needs "voice.engine": "voxcpm2"`);
+    }
+  } else if (engine === 'voxcpm2') {
+    for (const key of ['speed', 'lang', 'samples']) {
+      if (voice[key] !== undefined) problems.push(`story.json: the voxcpm2 voice has no "voice.${key}" setting: remove it`);
+    }
+    const saved = readdirSync(path.join(ROOT, 'kit', 'voices')).filter((f) => f.endsWith('.flac')).map((f) => f.slice(0, -5));
+    if (voice.name !== undefined && !saved.includes(voice.name)) {
+      problems.push(`story.json: "voice.name" must be one of the saved voices: ${saved.join(', ')}`);
+    }
+    // Kokoro's phonemes would be read out as letters, so only plain spellings are taken
+    if (map && !Object.entries(say).every(([word, sound]) => !/\s/.test(word.trim()) && /^[A-Za-z' -]+$/.test(sound))) {
+      problems.push('story.json: for voxcpm2, "voice.say" maps one written word to a plain spelling of how it sounds '
+        + '(letters, spaces, hyphens and apostrophes), not phonemes');
+    }
+    for (const s of shots) {
+      if (s.emotion !== undefined && !(typeof s.emotion === 'string' && s.emotion.trim() && !/[()]/.test(s.emotion))) {
+        problems.push(`story.json: shot ${s.id}: "emotion" is a short style note in plain words, without brackets`);
+      }
+    }
+  } else {
+    problems.push(`story.json: "voice.engine" is "${engine}"; use "voxcpm2", or "kokoro" (the same as leaving it out)`);
+  }
+  return problems;
+}
+
 /** Checks the hand-written story files before any slow work starts. */
 function loadStory(id) {
   if (!id) fail(`Which story? Add its folder name, for example: npm run ${command} -- ${stories()[0] ?? 'template'}`);
@@ -78,7 +119,7 @@ function loadStory(id) {
   for (const key of ['fps', 'width', 'height', 'seed']) {
     if (!Number.isFinite(story[key])) problems.push(`story.json: "${key}" must be a number`);
   }
-  for (const key of ['speed', 'duration', 'leadIn', 'tail', 'shotPreroll']) {
+  for (const key of ['duration', 'leadIn', 'tail', 'shotPreroll']) {
     if (!Number.isFinite(story.voice?.[key])) problems.push(`story.json: "voice.${key}" must be a number`);
   }
   const maxPause = story.voice?.maxPause;
@@ -92,11 +133,7 @@ function loadStory(id) {
     && locks.every((t, i) => Number.isFinite(t) && t >= 0 && t < story.voice.duration && (i === 0 || t > locks[i - 1])))) {
     problems.push('story.json: "voice.lockStarts" must be rising start times in seconds, at most one for each shot');
   }
-  const say = story.voice?.say;
-  if (say !== undefined && !(say && typeof say === 'object' && !Array.isArray(say)
-    && Object.entries(say).every(([word, sound]) => word.trim() && typeof sound === 'string' && sound.trim()))) {
-    problems.push('story.json: "voice.say" must map written words to their phonemes, both non-empty text');
-  }
+  problems.push(...voiceProblems(story.voice, shots));
   shots.forEach((s, i) => {
     if (s.id !== i + 1) problems.push(`story.json: shot number ${i + 1} must have "id": ${i + 1}`);
     if (!s.text?.trim()) problems.push(`story.json: shot ${s.id} has no "text"`);
@@ -117,14 +154,20 @@ function needTools() {
 
 const python = (label, script, id) => run(label, PYTHON, [`kit/${script}`, id]);
 const render = (label, id, ...args) => run(label, process.execPath, ['kit/render.mjs', id, ...args]);
-const voice = (id) => python('Voice and timing', 'voice.py', id);
+
+function voice({ id, story }) {
+  if (story.voice.engine !== 'voxcpm2') return python('Voice and timing', 'voice.py', id);
+  if (!existsSync(VOICE_PYTHON)) fail(`The VoxCPM2 voice is not set up yet. Run:\n  ${VOICE_SETUP}`);
+  return run('Voice and timing (VoxCPM2)', VOICE_PYTHON, ['kit/voice_vox.py', id]);
+}
 
 /** Records the voice only if it is missing or story.json changed since. */
-function voiceIfStale({ id, dir }) {
+function voiceIfStale(s) {
+  const { dir } = s;
   const made = ['audio/narration.json', 'audio/narration.wav', 'timing.json'].map((f) => path.join(dir, f));
   const changed = statSync(path.join(dir, 'story.json')).mtimeMs;
   if (made.every((f) => existsSync(f) && statSync(f).mtimeMs >= changed)) return;
-  voice(id);
+  voice(s);
 }
 
 function probe(file, story) {
@@ -195,12 +238,13 @@ const commands = {
   },
 
   build() {
-    const { id, dir, story } = loadStory(name);
+    const s = loadStory(name);
+    const { id, dir, story } = s;
     const workers = rest.includes('--workers') ? ['--workers', rest[rest.indexOf('--workers') + 1]] : [];
     if (workers.length && !/^[1-6]$/.test(workers[1] ?? '')) fail('--workers must be 1 to 6');
     needTools();
     const out = path.join(ROOT, 'out', id);
-    voice(id);
+    voice(s);
     render('Event times for sound effects', id, 'events');
     python('Music', 'music.py', id);
     python('Sound effects and final mix', 'sfx.py', id);

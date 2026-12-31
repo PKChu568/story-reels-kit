@@ -1,0 +1,7 @@
+{
+  "description": "A kind British woman, around forty five, clear and intimate, reading a story slowly to a child",
+  "transcript": "Once upon a time, in a small village among the hills, there lived a baker who loved the early morning.",
+  "model": "mlx-community/VoxCPM2-bf16",
+  "revision": "a7fb80d9056983135a54ca3f71fcc5a637ccddf5",
+  "seed": 11
+}

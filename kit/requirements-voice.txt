@@ -1,0 +1,11 @@
+# Python 3.12, in its own environment, .venv-voice (the VoxCPM2 voice, voice.engine "voxcpm2").
+# Every other package is held to the exact versions in requirements-voice.lock.txt.
+
+# the voice, the word aligner and the speech recogniser that checks each line
+mlx-audio==0.6.13
+mlx==0.33.0
+transformers==5.27.1
+huggingface-hub==2.9.0
+# audio files
+numpy==2.6.0
+soundfile==0.14.0

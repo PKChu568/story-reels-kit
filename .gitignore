@@ -1,6 +1,7 @@
 # Dependencies and downloaded models
 node_modules
 .venv
+.venv-voice
 .cache
 __pycache__/
 
